@@ -521,6 +521,15 @@ end
 hide_timer = mp.add_timeout(opts.hide_timeout, hide)
 hide_timer:kill()
 
+-- While the window switches to or from fullscreen mpv reports for a moment that
+-- the pointer has left it; the panel stays, like IINA's.
+local switching_until = 0
+
+mp.observe_property("fullscreen", "bool", function()
+    switching_until = mp.get_time() + 1
+    if state.visible then restart_hide_timer() end
+end)
+
 mp.observe_property("mouse-pos", "native", function(_, mouse)
     if not mouse then return end
     local moved = mouse.x ~= state.mouse.x or mouse.y ~= state.mouse.y
@@ -529,7 +538,7 @@ mp.observe_property("mouse-pos", "native", function(_, mouse)
         local l = layout()
         if l then apply_press(l) end
     elseif not mouse.hover then
-        state.visible = false
+        if mp.get_time() >= switching_until then state.visible = false end
     elseif moved and not mp.get_property_bool("idle-active", false) then
         state.visible = true
         restart_hide_timer()

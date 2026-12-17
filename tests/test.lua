@@ -2,6 +2,7 @@
 -- Drives iina-osc.lua against a fake `mp` through mouse events only.
 
 local commands, props, observers, handlers, messages, keys, area, timer
+local now = 0
 local overlay
 
 local function reset(saved)
@@ -18,6 +19,7 @@ local function reset(saved)
 
     local mp = {}
     function mp.create_osd_overlay() return overlay end
+    function mp.get_time() return now end
     function mp.get_osd_size() return 1600, 900 end
     function mp.get_property_number(n, d) return props[n] or d end
     function mp.get_property_bool(n, d) if props[n] == nil then return d end return props[n] end
@@ -101,6 +103,24 @@ move(10, 10); timer()
 assert(not overlay.shown)
 move(at(220, 27)); move(10, 10); timer()
 assert(area[3] == 0, "hidden panel captures nothing")
+
+-- mpv reports the pointer gone while the window switches to or from
+-- fullscreen: the panel stays. Outside a switch it hides.
+reset()
+local function leave()
+    props["mouse-pos"] = { x = 0, y = 0, hover = false }
+    observers["mouse-pos"]("mouse-pos", props["mouse-pos"])
+end
+move(at(220, 27))
+now = 10
+observers.fullscreen("fullscreen", true)
+now = 10.5
+leave()
+assert(overlay.shown, "panel hidden by the fullscreen switch")
+move(at(221, 27))
+now = 12
+leave()
+assert(not overlay.shown, "panel stays after the pointer left")
 
 -- An aborted press does nothing.
 reset()
