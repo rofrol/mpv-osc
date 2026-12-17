@@ -59,6 +59,7 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 - Drag the panel by its background. Double-click the background to reset it.
 - The rewind and forward arrows seek 10 s; right-click goes to the previous or
   next playlist item.
+- The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the volume
   slider.
 - Click the right-hand time to switch between duration and remaining time.
@@ -74,6 +75,7 @@ scale=1
 hide_timeout=1.5
 seek_step=10
 bg_alpha=40
+fade_duration=0.2
 ```
 
 ## Test

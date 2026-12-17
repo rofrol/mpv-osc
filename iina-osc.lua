@@ -11,15 +11,17 @@ local opts = {
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds for the rewind and forward buttons
     bg_alpha = 40,      -- panel transparency, 0 (opaque) to 255
+    fade_duration = 0.2, -- seconds of the fade-out, 0 to hide at once (UI animation)
 }
 options.read_options(opts, "iina-osc")
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
 if not (opts.seek_step > 0) then opts.seek_step = 10 end
 if not (opts.bg_alpha >= 0 and opts.bg_alpha <= 255) then opts.bg_alpha = 40 end
+if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_duration = 0.2 end
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
-local PANEL_W, PANEL_H = 440, 84
+local PANEL_W, PANEL_H = 460, 79
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
@@ -35,7 +37,9 @@ local state = {
     remaining = false,
 }
 
-local hide_timer
+local hide_timer, fade_timer
+local fade_start -- when the running fade-out began, or nil
+local opacity = 1 -- of the whole panel, below 1 while it fades out
 
 local function clamp(v, lo, hi)
     if hi < lo then return (lo + hi) / 2 end
@@ -108,18 +112,18 @@ local function layout()
     return {
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
-        mute = box(12, 14, 24, 24),
-        volume = box(42, 18, 70, 16),
-        back = box(160, 12, 30, 30),
-        play = box(204, 9, 36, 36),
-        forward = box(254, 12, 30, 30),
-        audio = box(322, 14, 24, 24),
-        subs = box(350, 14, 24, 24),
-        list = box(378, 14, 24, 24),
-        full = box(406, 14, 24, 24),
-        time_left = box(12, 56, 54, 16),
-        seek = box(72, 56, 296, 16),
-        time_right = box(374, 56, 54, 16),
+        mute = box(14, 14, 24, 24),
+        volume = box(44, 18, 70, 16),
+        back = box(168, 9, 34, 34),
+        play = box(212, 8, 36, 36),
+        forward = box(258, 9, 34, 34),
+        audio = box(342, 14, 24, 24),
+        subs = box(370, 14, 24, 24),
+        list = box(398, 14, 24, 24),
+        full = box(426, 14, 24, 24),
+        time_left = box(12, 51, 62, 16),
+        seek = box(80, 51, 300, 16),
+        time_right = box(386, 51, 62, 16),
     }
 end
 
@@ -148,63 +152,132 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 
-local WHITE, GREY, DARK, BLACK = "FFFFFF", "A0A0A0", "555555", "1E1A1A"
+local WHITE, GREY, LIGHT, DARK, BLACK = "FFFFFF", "A0A0A0", "C8C8C8", "555555", "1E1A1A"
+
+-- An alpha value with the fade applied.
+local function faded(alpha)
+    return math.floor(255 - (255 - (alpha or 0)) * opacity + 0.5)
+end
 
 local function shape(out, color, alpha, x, y, path)
     out[#out + 1] = string.format(
         "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
-        color, alpha or 0, path(x, y))
+        color, faded(alpha), path(x, y))
+end
+
+local function rounded_path(x0, y0, x1, y1, r)
+    r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
+    local k = r * 0.45 -- distance of the Bezier control points from the corner
+    return string.format(
+        "m %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f " ..
+        "b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
+        "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+        x0 + r, y0, x1 - r, y0, x1 - k, y0, x1, y0 + k, x1, y0 + r, x1, y1 - r,
+        x1, y1 - k, x1 - k, y1, x1 - r, y1, x0 + r, y1, x0 + k, y1, x0, y1 - k, x0, y1 - r,
+        x0, y0 + r, x0, y0 + k, x0 + k, y0, x0 + r, y0)
 end
 
 local function rect(out, color, alpha, x0, y0, x1, y1, r)
-    r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
-    local k = r * 0.45 -- distance of the Bezier control points from the corner
-    shape(out, color, alpha, 0, 0, function()
-        return string.format(
-            "m %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f " ..
-            "b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
-            "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
-            x0 + r, y0, x1 - r, y0, x1 - k, y0, x1, y0 + k, x1, y0 + r, x1, y1 - r,
-            x1, y1 - k, x1 - k, y1, x1 - r, y1, x0 + r, y1, x0 + k, y1, x0, y1 - k, x0, y1 - r,
-            x0, y0 + r, x0, y0 + k, x0 + k, y0, x0 + r, y0)
-    end)
+    shape(out, color, alpha, 0, 0, function() return rounded_path(x0, y0, x1, y1, r) end)
 end
 
--- Polygons are written on a 24x24 grid and scaled into `box`.
-local function icon(out, color, box, polygons)
-    local sx, sy = (box.x1 - box.x0) / 24, (box.y1 - box.y0) / 24
-    shape(out, color, 0, 0, 0, function()
-        local parts = {}
-        for _, p in ipairs(polygons) do
-            for i = 1, #p, 2 do
-                parts[#parts + 1] = string.format("%s%.1f %.1f",
-                    i == 1 and "m " or (i == 3 and "l " or ""),
-                    box.x0 + p[i] * sx, box.y0 + p[i + 1] * sy)
+-- A thin line around a rounded rectangle: the outline of an invisible fill.
+local function outline(out, color, alpha, box, r, width)
+    out[#out + 1] = string.format(
+        "{\\an7\\pos(0,0)\\shad0\\1a&HFF&\\bord%.1f\\3c&H%s&\\3a&H%02X&\\p1}%s{\\p0}",
+        width, color, faded(alpha), rounded_path(box.x0, box.y0, box.x1, box.y1, r))
+end
+
+---------------------------------------------------------------------------
+-- Icons: ASS drawings on a 24x24 grid, built once. All subpaths run clockwise,
+-- so overlapping ones merge.
+
+local function point(x, y) return string.format("%.2f %.2f", x, y) end
+
+-- A filled polygon (x1, y1, x2, y2, ...) with corners of radius r.
+local function polygon(r, p)
+    local n, parts = #p / 2, {}
+    local function vertex(i)
+        i = (i - 1) % n
+        return p[2 * i + 1], p[2 * i + 2]
+    end
+    for i = 1, n do
+        local x, y = vertex(i)
+        local ax, ay = vertex(i - 1)
+        local bx, by = vertex(i + 1)
+        local la, lb = math.sqrt((ax - x) ^ 2 + (ay - y) ^ 2), math.sqrt((bx - x) ^ 2 + (by - y) ^ 2)
+        local da, db = math.min(r, la / 2) / la, math.min(r, lb / 2) / lb
+        local sx, sy = x + (ax - x) * da, y + (ay - y) * da
+        local ex, ey = x + (bx - x) * db, y + (by - y) * db
+        parts[#parts + 1] = (i == 1 and "m " or "l ") .. point(sx, sy)
+        parts[#parts + 1] = "b " .. point(sx + (x - sx) * 0.55, sy + (y - sy) * 0.55) .. " " ..
+            point(ex + (x - ex) * 0.55, ey + (y - ey) * 0.55) .. " " .. point(ex, ey)
+    end
+    return table.concat(parts, " ")
+end
+
+-- A line through the points, `width` thick with round ends and joints.
+local function stroke(width, p)
+    local parts, half = {}, width / 2
+    for i = 1, #p - 3, 2 do
+        local x0, y0, x1, y1 = p[i], p[i + 1], p[i + 2], p[i + 3]
+        local angle = math.atan2(y1 - y0, x1 - x0)
+        local outlined = {}
+        for _, cap in ipairs({ { x0, y0, math.pi / 2 }, { x1, y1, -math.pi / 2 } }) do
+            for step = 0, 6 do
+                local a = angle + cap[3] + step * math.pi / 6
+                outlined[#outlined + 1] = point(cap[1] + half * math.cos(a), cap[2] + half * math.sin(a))
             end
         end
-        return table.concat(parts, " ")
-    end)
+        parts[#parts + 1] = "m " .. outlined[1] .. " l " .. table.concat(outlined, " ", 2)
+    end
+    return table.concat(parts, " ")
 end
 
-local function bar(x0, y0, x1, y1) return { x0, y0, x1, y0, x1, y1, x0, y1 } end
+-- Points of an arc, angles in degrees clockwise from the right.
+local function arc(cx, cy, r, from, to)
+    local p, steps = {}, math.ceil(math.abs(to - from) / 15)
+    for i = 0, steps do
+        local a = math.rad(from + (to - from) * i / steps)
+        p[#p + 1], p[#p + 2] = cx + r * math.cos(a), cy + r * math.sin(a)
+    end
+    return p
+end
+
+local function join(...) return table.concat({ ... }, " ") end
+
+local SPEAKER = polygon(1.2, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
+-- A circle open at the top with an arrow head; the seek step is written inside.
+local FORWARD = join(stroke(2, arc(12, 13, 9.5, -35, 270)), polygon(1, { 11, -0.5, 17, 3.5, 11, 7.5 }))
+-- Mirrored, so its subpaths all run the other way together.
+local BACK = FORWARD:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y) return point(24 - x, y) end)
 
 local ICONS = {
-    play = { { 6, 3, 21, 12, 6, 21 } },
-    pause = { bar(5, 3, 10, 21), bar(14, 3, 19, 21) },
-    back = { { 12, 5, 2, 12, 12, 19 }, { 22, 5, 12, 12, 22, 19 } },
-    forward = { { 2, 5, 12, 12, 2, 19 }, { 12, 5, 22, 12, 12, 19 } },
-    speaker = { { 3, 9, 7, 9, 13, 4, 13, 20, 7, 15, 3, 15 },
-        { 15, 8, 18, 10, 19, 12, 18, 14, 15, 16, 17, 12 } },
-    muted = { { 3, 9, 7, 9, 13, 4, 13, 20, 7, 15, 3, 15 },
-        { 15, 9, 16.5, 7.5, 22.5, 13.5, 21, 15 }, { 21, 7.5, 22.5, 9, 16.5, 15, 15, 13.5 } },
-    audio = { bar(3, 9, 6, 15), bar(8, 5, 11, 19), bar(13, 2, 16, 22), bar(18, 7, 21, 17) },
-    subs = { bar(2, 4, 22, 6), bar(2, 18, 22, 20), bar(2, 6, 4, 18), bar(20, 6, 22, 18),
-        bar(6, 13, 11, 15), bar(13, 13, 18, 15) },
-    list = { bar(3, 5, 6, 8), bar(8, 5, 21, 8), bar(3, 11, 6, 14), bar(8, 11, 21, 14),
-        bar(3, 17, 6, 20), bar(8, 17, 21, 20) },
-    full = { { 3, 3, 10, 3, 10, 6, 6, 6, 6, 10, 3, 10 }, { 14, 3, 21, 3, 21, 10, 18, 10, 18, 6, 14, 6 },
-        { 21, 14, 21, 21, 14, 21, 14, 18, 18, 18, 18, 14 }, { 10, 21, 3, 21, 3, 14, 6, 14, 6, 18, 10, 18 } },
+    play = polygon(3, { 6, 2, 22, 12, 6, 22 }),
+    pause = join(polygon(2, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(2, { 14, 3, 19, 3, 19, 21, 14, 21 })),
+    back = BACK,
+    forward = FORWARD,
+    speaker = join(SPEAKER, stroke(2, arc(11, 12, 5.5, -45, 45)), stroke(2, arc(11, 12, 10, -48, 48))),
+    muted = join(SPEAKER, stroke(2, { 15.5, 9, 21.5, 15 }), stroke(2, { 21.5, 9, 15.5, 15 })),
+    audio = join(stroke(2.4, { 4, 10, 4, 14 }), stroke(2.4, { 9.3, 6, 9.3, 18 }),
+        stroke(2.4, { 14.6, 3, 14.6, 21 }), stroke(2.4, { 20, 8, 20, 16 })),
+    subs = join(stroke(2, { 5, 4, 19, 4, 22, 7, 22, 17, 19, 20, 5, 20, 2, 17, 2, 7, 5, 4 }),
+        stroke(2, { 6.5, 14.5, 10, 14.5 }), stroke(2, { 14, 14.5, 17.5, 14.5 })),
+    list = join(stroke(2.4, { 4, 6, 4, 6 }), stroke(2.4, { 4, 12, 4, 12 }), stroke(2.4, { 4, 18, 4, 18 }),
+        stroke(2.2, { 9, 6, 21, 6 }), stroke(2.2, { 9, 12, 21, 12 }), stroke(2.2, { 9, 18, 21, 18 })),
+    full = join(stroke(2.2, { 3, 9, 3, 3, 9, 3 }), stroke(2.2, { 15, 3, 21, 3, 21, 9 }),
+        stroke(2.2, { 21, 15, 21, 21, 15, 21 }), stroke(2.2, { 9, 21, 3, 21, 3, 15 })),
 }
+
+-- Scales an icon's 24x24 grid into `box`.
+local function icon(out, color, box, path)
+    local sx, sy = (box.x1 - box.x0) / 24, (box.y1 - box.y0) / 24
+    shape(out, color, 0, 0, 0, function()
+        return (path:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y)
+            return string.format("%.1f %.1f", box.x0 + x * sx, box.y0 + y * sy)
+        end))
+    end)
+end
 
 local function escape(str)
     -- A zero-width joiner keeps a backslash from starting an ASS escape.
@@ -212,8 +285,8 @@ local function escape(str)
 end
 
 local function text(out, x, y, size, color, str)
-    out[#out + 1] = string.format("{\\an5\\pos(%.1f,%.1f)\\bord0\\shad0\\fs%.1f\\1c&H%s&}%s",
-        x, y, size, color, escape(str))
+    out[#out + 1] = string.format("{\\an5\\pos(%.1f,%.1f)\\bord0\\shad0\\fs%.1f\\1c&H%s&\\1a&H%02X&}%s",
+        x, y, size, color, faded(0), escape(str))
 end
 
 local function format_time(t)
@@ -280,9 +353,21 @@ end
 
 local SECTION = "iina-osc"
 
+local function stop_fade()
+    fade_start = nil
+    fade_timer:kill()
+end
+
 local function render()
-    local l = state.visible and layout()
-    if l then
+    opacity = 1
+    if state.visible then
+        stop_fade()
+    elseif fade_start then
+        opacity = 1 - (mp.get_time() - fade_start) / opts.fade_duration
+        if opacity <= 0 then stop_fade() end
+    end
+    local l = (state.visible or fade_start) and layout()
+    if l and state.visible then
         local p = l.panel
         mp.set_mouse_area(p.x0, p.y0, p.x1, p.y1, SECTION)
     else
@@ -296,10 +381,25 @@ local function render()
 
     local out, s = {}, l.s
     local p = l.panel
-    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 10 * s)
+    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 16 * s)
+    outline(out, WHITE, 215, p, 16 * s, 0.7 * s)
+
+    -- The button under the pointer, or the one being pressed, is highlighted.
+    local m, press = state.mouse, state.press
+    local hovered = state.visible and m.hover and hit(l, m.x, m.y)
+    if press and not (press.kind == "button" and press.name == hovered) then hovered = nil end
+    for _, name in ipairs(BUTTONS) do
+        if name == hovered then
+            local b = l[name]
+            rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 7 * s)
+        end
+    end
 
     local muted = mp.get_property_bool("mute", false)
-    icon(out, GREY, l.mute, muted and ICONS.muted or ICONS.speaker)
+    local function padded(b, pad)
+        return { x0 = b.x0 + pad * s, y0 = b.y0 + pad * s, x1 = b.x1 - pad * s, y1 = b.y1 - pad * s }
+    end
+    icon(out, LIGHT, padded(l.mute, 3), muted and ICONS.muted or ICONS.speaker)
 
     local function slider(box, value, knob_w, knob_h)
         local cy = (box.y0 + box.y1) / 2
@@ -317,32 +417,39 @@ local function render()
     local _, _, volume_knob = slider(l.volume, clamp(volume / volume_max, 0, 1), 12, 9)
     volume_knob()
 
-    icon(out, WHITE, l.back, ICONS.back)
-    icon(out, WHITE, l.play, mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    icon(out, WHITE, l.forward, ICONS.forward)
+    for _, name in ipairs({ "back", "forward" }) do
+        local b = l[name]
+        icon(out, LIGHT, padded(b, 4), ICONS[name])
+        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 1.5 * s, 11 * s, LIGHT,
+            string.format("%g", opts.seek_step))
+    end
+    icon(out, WHITE, padded(l.play, 6), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     for _, name in ipairs({ "audio", "subs", "list", "full" }) do
-        local b, pad = l[name], 3 * s
-        icon(out, GREY, { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }, ICONS[name])
+        icon(out, LIGHT, padded(l[name], 3), ICONS[name])
     end
 
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
     local _, cy, seek_knob = slider(l.seek, duration > 0 and clamp(time / duration, 0, 1) or 0, 4, 14)
-    if duration > 0 then
+    -- Chapter marks show only while the pointer is at the seek bar, so that a
+    -- film with many of them keeps a smooth bar.
+    local at_seek
+    if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(l.seek, m.x, m.y) end
+    if state.visible and at_seek and duration > 0 then
         for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
             if c.time > 0 and c.time < duration then
                 local x = l.seek.x0 + (l.seek.x1 - l.seek.x0) * c.time / duration
-                rect(out, BLACK, 0, x - 0.6 * s, cy - 2 * s, x + 0.6 * s, cy + 2 * s)
+                rect(out, GREY, 0, x - 0.6 * s, cy - 8 * s, x + 0.6 * s, cy - 4 * s)
             end
         end
     end
     seek_knob()
 
     local right = state.remaining and ("-" .. format_time(duration - time)) or format_time(duration)
-    text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 11 * s, GREY, format_time(time))
-    text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 11 * s, GREY, right)
+    text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 15 * s, LIGHT, format_time(time))
+    text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 15 * s, LIGHT, right)
 
-    draw_preview(out, l)
+    if state.visible then draw_preview(out, l) else clear_thumb() end
 
     overlay.res_x, overlay.res_y = l.w, l.h
     overlay.data = table.concat(out, "\n")
@@ -508,10 +615,18 @@ do
     mp.commandv("enable-section", SECTION)
 end
 
+local function fade_out()
+    if state.visible and opts.fade_duration > 0 then
+        fade_start = mp.get_time()
+        fade_timer:resume()
+    end
+    state.visible = false
+end
+
 local function hide()
     local l, m = layout(), state.mouse
     if state.press or (l and m.hover and inside(l.panel, m.x, m.y)) then return end
-    state.visible = false
+    fade_out()
     render()
 end
 
@@ -520,6 +635,9 @@ end
 
 hide_timer = mp.add_timeout(opts.hide_timeout, hide)
 hide_timer:kill()
+-- Redraws the fade-out; runs only while one is in progress.
+fade_timer = mp.add_periodic_timer(1 / 60, render)
+fade_timer:kill()
 
 -- While the window switches to or from fullscreen mpv reports for a moment that
 -- the pointer has left it; the panel stays, like IINA's.
@@ -538,7 +656,7 @@ mp.observe_property("mouse-pos", "native", function(_, mouse)
         local l = layout()
         if l then apply_press(l) end
     elseif not mouse.hover then
-        if mp.get_time() >= switching_until then state.visible = false end
+        if mp.get_time() >= switching_until then fade_out() end
     elseif moved and not mp.get_property_bool("idle-active", false) then
         state.visible = true
         restart_hide_timer()
@@ -567,6 +685,7 @@ mp.observe_property("idle-active", "bool", function(_, idle)
     if idle then
         if state.press then finish_press(true) end
         state.visible = false
+        stop_fade()
         render()
     end
 end)
