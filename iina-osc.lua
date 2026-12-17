@@ -117,8 +117,9 @@ local function layout()
         back = box(168, 9, 34, 34),
         play = box(212, 8, 36, 36),
         forward = box(258, 9, 34, 34),
-        audio = box(342, 14, 24, 24),
-        subs = box(370, 14, 24, 24),
+        audio = box(314, 14, 24, 24),
+        subs = box(342, 14, 24, 24),
+        subs2 = box(370, 14, 24, 24),
         list = box(398, 14, 24, 24),
         full = box(426, 14, 24, 24),
         time_left = box(12, 51, 62, 16),
@@ -131,7 +132,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "list", "full", "time_right" }
+local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "subs2", "list", "full", "time_right" }
 local SLIDERS = { "seek", "volume" }
 
 local function hit(l, x, y)
@@ -263,6 +264,8 @@ local ICONS = {
         stroke(2.4, { 14.6, 3, 14.6, 21 }), stroke(2.4, { 20, 8, 20, 16 })),
     subs = join(stroke(2, { 5, 4, 19, 4, 22, 7, 22, 17, 19, 20, 5, 20, 2, 17, 2, 7, 5, 4 }),
         stroke(2, { 6.5, 14.5, 10, 14.5 }), stroke(2, { 14, 14.5, 17.5, 14.5 })),
+    -- The second subtitle track: an empty frame with "2" written inside.
+    subs2 = stroke(2, { 5, 4, 19, 4, 22, 7, 22, 17, 19, 20, 5, 20, 2, 17, 2, 7, 5, 4 }),
     list = join(stroke(2.4, { 4, 6, 4, 6 }), stroke(2.4, { 4, 12, 4, 12 }), stroke(2.4, { 4, 18, 4, 18 }),
         stroke(2.2, { 9, 6, 21, 6 }), stroke(2.2, { 9, 12, 21, 12 }), stroke(2.2, { 9, 18, 21, 18 })),
     full = join(stroke(2.2, { 3, 9, 3, 3, 9, 3 }), stroke(2.2, { 15, 3, 21, 3, 21, 9 }),
@@ -424,9 +427,10 @@ local function render()
             string.format("%g", opts.seek_step))
     end
     icon(out, WHITE, padded(l.play, 6), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    for _, name in ipairs({ "audio", "subs", "list", "full" }) do
+    for _, name in ipairs({ "audio", "subs", "subs2", "list", "full" }) do
         icon(out, LIGHT, padded(l[name], 3), ICONS[name])
     end
+    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
 
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
@@ -466,6 +470,7 @@ local ACTIONS = {
     forward = function() mp.commandv("seek", opts.seek_step, "relative+exact") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
     subs = function() mp.commandv("script-binding", "select/select-sid") end,
+    subs2 = function() mp.commandv("script-binding", "select/select-secondary-sid") end,
     list = function() mp.commandv("script-binding", "select/select-playlist") end,
     full = function() mp.commandv("cycle", "fullscreen") end,
     time_right = function() state.remaining = not state.remaining end,

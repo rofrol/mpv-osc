@@ -157,6 +157,12 @@ move(370, 195); down(); handlers[keys.MBTN_LEFT_DBL](); up()
 local f3 = assert(io.open(p3)); local kept = f3:read("*a"); f3:close()
 assert(kept == '{"x":0.312500,"y":0.250000}', kept)
 
+-- The subtitle buttons open the menu of their own track.
+reset()
+move(at(354, 26))
+click(at(354, 26)); assert(last() == "script-binding select/select-sid", last())
+click(at(382, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
+
 -- A trackpad's fractional wheel step seeks a fraction.
 reset()
 move(at(80 + 150, 59)); handlers[keys.WHEEL_UP]({ event = "press", scale = 0.25 })
