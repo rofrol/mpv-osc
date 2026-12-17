@@ -1,0 +1,83 @@
+# mpv-osc
+
+A draggable, IINA-like on-screen controller for mpv, with
+[thumbfast](https://github.com/po5/thumbfast) thumbnails. Tested with mpv 0.42
+on macOS. On Windows the panel position is not saved reliably.
+
+![The panel over the Big Buck Bunny trailer](docs/screenshots/panel.jpg)
+
+Screenshot: [Big Buck Bunny](https://peach.blender.org/), © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+## Install
+
+The commands below are for macOS and Linux.
+
+Needs mpv (`brew install mpv` on macOS).
+
+1. Get the script:
+
+   ```sh
+   git clone https://github.com/rofrol/mpv-osc.git ~/personal_projects/mpv-osc
+   mkdir -p ~/.config/mpv/scripts
+   ln -s ~/personal_projects/mpv-osc/iina-osc.lua ~/.config/mpv/scripts/
+   ```
+
+2. Get thumbfast, for the thumbnails (optional). Skip this if you already have
+   `thumbfast.lua`, the command would overwrite it:
+
+   ```sh
+   curl -fLo ~/.config/mpv/scripts/thumbfast.lua \
+       https://raw.githubusercontent.com/po5/thumbfast/330d25ff55c749046051370a2afe5cd045e8f9fe/thumbfast.lua
+   ```
+
+3. Remove other OSC scripts from `~/.config/mpv/scripts/` (for example a custom
+   `osc.lua`), or two controllers are shown. The built-in OSC is turned off by
+   this script.
+
+To update, run `git -C ~/personal_projects/mpv-osc pull`.
+
+To try it without changing your configuration, from the cloned directory (leave out the second
+`--script` if you skipped thumbfast):
+
+```sh
+mpv --no-config --osc=no --script="$PWD/iina-osc.lua" \
+    --script="$HOME/.config/mpv/scripts/thumbfast.lua" film.mkv
+```
+
+(The panel position is not saved with `--no-config`.)
+
+The panel has the same size windowed and in fullscreen; change it with `scale`.
+
+On HDR video with an mpv built without the `zscale` filter (Homebrew 0.42),
+thumbfast shows `ERROR! cannot create mpv subprocess` once and then works
+without tone mapping. Set `tone_mapping=no` in `script-opts/thumbfast.conf`, or
+pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
+
+## Use
+
+- Drag the panel by its background. Double-click the background to reset it.
+- The rewind and forward arrows seek 10 s; right-click goes to the previous or
+  next playlist item.
+- The mouse wheel seeks over the timeline and changes volume over the volume
+  slider.
+- Click the right-hand time to switch between duration and remaining time.
+- The right-hand buttons pick the audio track, the subtitle track and the
+  playlist item, and toggle fullscreen.
+
+## Options
+
+`~/.config/mpv/script-opts/iina-osc.conf`:
+
+```
+scale=1
+hide_timeout=1.5
+seek_step=10
+bg_alpha=40
+```
+
+## Test
+
+```sh
+luajit tests/test.lua
+```

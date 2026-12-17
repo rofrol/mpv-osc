@@ -1,0 +1,575 @@
+-- A draggable, IINA-like on-screen controller for mpv, with thumbfast support.
+-- Drag the panel by its background; double-click the background to reset it.
+
+local mp = require "mp"
+local msg = require "mp.msg"
+local utils = require "mp.utils"
+local options = require "mp.options"
+
+local opts = {
+    scale = 1,          -- extra size factor
+    hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
+    seek_step = 10,     -- seconds for the rewind and forward buttons
+    bg_alpha = 40,      -- panel transparency, 0 (opaque) to 255
+}
+options.read_options(opts, "iina-osc")
+if not (opts.scale > 0) then opts.scale = 1 end
+if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
+if not (opts.seek_step > 0) then opts.seek_step = 10 end
+if not (opts.bg_alpha >= 0 and opts.bg_alpha <= 255) then opts.bg_alpha = 40 end
+
+-- Panel geometry in layout units; one unit is `s` OSD pixels.
+local PANEL_W, PANEL_H = 440, 84
+
+local overlay = mp.create_osd_overlay("ass-events")
+local thumbfast = { width = 0, height = 0, disabled = true }
+
+local state = {
+    visible = false,
+    mouse = { x = -1, y = -1, hover = false },
+    -- Panel centre as a fraction of the window, so it survives resizes.
+    pos = { x = 0.5, y = 0.82 },
+    dragged = false, -- the last finished press moved the panel
+    press = nil,  -- nil, or { kind = "drag" | "seek" | "volume" | "button", ... }
+    thumb_shown = false,
+    remaining = false,
+}
+
+local hide_timer
+
+local function clamp(v, lo, hi)
+    if hi < lo then return (lo + hi) / 2 end
+    return math.max(lo, math.min(hi, v))
+end
+
+---------------------------------------------------------------------------
+-- Position persistence
+
+local function state_path()
+    local path = mp.command_native({ "expand-path", "~~state/iina-osc.json" })
+    -- With --no-config mpv has no state directory and returns a relative path.
+    if path and (path:match("^/") or path:match("^%a:[\\/]")) then return path end
+    return nil
+end
+
+local function load_position()
+    local path = state_path()
+    local file = path and io.open(path, "r")
+    if not file then return end
+    local data = utils.parse_json(file:read("*a") or "")
+    file:close()
+    if type(data) == "table" and type(data.x) == "number" and type(data.y) == "number" then
+        state.pos = { x = clamp(data.x, 0, 1), y = clamp(data.y, 0, 1) }
+    else
+        msg.warn("ignoring unreadable " .. path)
+    end
+end
+
+local function save_position()
+    local path = state_path()
+    if not path then return end
+    local tmp = path .. ".tmp"
+    local file, err = io.open(tmp, "w")
+    if not file then
+        -- mpv creates its state directory only when it first needs it.
+        mp.command_native({ name = "subprocess", playback_only = false,
+            args = { "mkdir", "-p", (utils.split_path(path)) } })
+        file, err = io.open(tmp, "w")
+    end
+    if not file then
+        msg.warn("cannot save the panel position: " .. tostring(err))
+        return
+    end
+    local ok = file:write(utils.format_json(state.pos))
+    ok = file:close() and ok
+    if ok then ok, err = os.rename(tmp, path) end
+    if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
+end
+
+---------------------------------------------------------------------------
+-- Layout
+
+local function layout()
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return nil end
+    local hidpi = mp.get_property_number("display-hidpi-scale", 1)
+    -- Constant in points, like IINA: the same size windowed and in fullscreen.
+    local s = hidpi * opts.scale
+    s = math.min(s, w / (PANEL_W + 8), h / (PANEL_H + 8))
+
+    local pw, ph = PANEL_W * s, PANEL_H * s
+    local x = clamp(state.pos.x * w - pw / 2, 0, w - pw)
+    local y = clamp(state.pos.y * h - ph / 2, 0, h - ph)
+
+    local function box(ux, uy, uw, uh)
+        return { x0 = x + ux * s, y0 = y + uy * s, x1 = x + (ux + uw) * s, y1 = y + (uy + uh) * s }
+    end
+
+    return {
+        w = w, h = h, s = s,
+        panel = box(0, 0, PANEL_W, PANEL_H),
+        mute = box(12, 14, 24, 24),
+        volume = box(42, 18, 70, 16),
+        back = box(160, 12, 30, 30),
+        play = box(204, 9, 36, 36),
+        forward = box(254, 12, 30, 30),
+        audio = box(322, 14, 24, 24),
+        subs = box(350, 14, 24, 24),
+        list = box(378, 14, 24, 24),
+        full = box(406, 14, 24, 24),
+        time_left = box(12, 56, 54, 16),
+        seek = box(72, 56, 296, 16),
+        time_right = box(374, 56, 54, 16),
+    }
+end
+
+local function inside(box, x, y)
+    return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
+end
+
+local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "list", "full", "time_right" }
+local SLIDERS = { "seek", "volume" }
+
+local function hit(l, x, y)
+    for _, name in ipairs(SLIDERS) do
+        if inside(l[name], x, y) then return name end
+    end
+    for _, name in ipairs(BUTTONS) do
+        if inside(l[name], x, y) then return name end
+    end
+    if inside(l.panel, x, y) then return "panel" end
+    return nil
+end
+
+local function fraction(box, x)
+    return clamp((x - box.x0) / (box.x1 - box.x0), 0, 1)
+end
+
+---------------------------------------------------------------------------
+-- Drawing
+
+local WHITE, GREY, DARK, BLACK = "FFFFFF", "A0A0A0", "555555", "1E1A1A"
+
+local function shape(out, color, alpha, x, y, path)
+    out[#out + 1] = string.format(
+        "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+        color, alpha or 0, path(x, y))
+end
+
+local function rect(out, color, alpha, x0, y0, x1, y1, r)
+    r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
+    local k = r * 0.45 -- distance of the Bezier control points from the corner
+    shape(out, color, alpha, 0, 0, function()
+        return string.format(
+            "m %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f " ..
+            "b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
+            "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+            x0 + r, y0, x1 - r, y0, x1 - k, y0, x1, y0 + k, x1, y0 + r, x1, y1 - r,
+            x1, y1 - k, x1 - k, y1, x1 - r, y1, x0 + r, y1, x0 + k, y1, x0, y1 - k, x0, y1 - r,
+            x0, y0 + r, x0, y0 + k, x0 + k, y0, x0 + r, y0)
+    end)
+end
+
+-- Polygons are written on a 24x24 grid and scaled into `box`.
+local function icon(out, color, box, polygons)
+    local sx, sy = (box.x1 - box.x0) / 24, (box.y1 - box.y0) / 24
+    shape(out, color, 0, 0, 0, function()
+        local parts = {}
+        for _, p in ipairs(polygons) do
+            for i = 1, #p, 2 do
+                parts[#parts + 1] = string.format("%s%.1f %.1f",
+                    i == 1 and "m " or (i == 3 and "l " or ""),
+                    box.x0 + p[i] * sx, box.y0 + p[i + 1] * sy)
+            end
+        end
+        return table.concat(parts, " ")
+    end)
+end
+
+local function bar(x0, y0, x1, y1) return { x0, y0, x1, y0, x1, y1, x0, y1 } end
+
+local ICONS = {
+    play = { { 6, 3, 21, 12, 6, 21 } },
+    pause = { bar(5, 3, 10, 21), bar(14, 3, 19, 21) },
+    back = { { 12, 5, 2, 12, 12, 19 }, { 22, 5, 12, 12, 22, 19 } },
+    forward = { { 2, 5, 12, 12, 2, 19 }, { 12, 5, 22, 12, 12, 19 } },
+    speaker = { { 3, 9, 7, 9, 13, 4, 13, 20, 7, 15, 3, 15 },
+        { 15, 8, 18, 10, 19, 12, 18, 14, 15, 16, 17, 12 } },
+    muted = { { 3, 9, 7, 9, 13, 4, 13, 20, 7, 15, 3, 15 },
+        { 15, 9, 16.5, 7.5, 22.5, 13.5, 21, 15 }, { 21, 7.5, 22.5, 9, 16.5, 15, 15, 13.5 } },
+    audio = { bar(3, 9, 6, 15), bar(8, 5, 11, 19), bar(13, 2, 16, 22), bar(18, 7, 21, 17) },
+    subs = { bar(2, 4, 22, 6), bar(2, 18, 22, 20), bar(2, 6, 4, 18), bar(20, 6, 22, 18),
+        bar(6, 13, 11, 15), bar(13, 13, 18, 15) },
+    list = { bar(3, 5, 6, 8), bar(8, 5, 21, 8), bar(3, 11, 6, 14), bar(8, 11, 21, 14),
+        bar(3, 17, 6, 20), bar(8, 17, 21, 20) },
+    full = { { 3, 3, 10, 3, 10, 6, 6, 6, 6, 10, 3, 10 }, { 14, 3, 21, 3, 21, 10, 18, 10, 18, 6, 14, 6 },
+        { 21, 14, 21, 21, 14, 21, 14, 18, 18, 18, 18, 14 }, { 10, 21, 3, 21, 3, 14, 6, 14, 6, 18, 10, 18 } },
+}
+
+local function escape(str)
+    -- A zero-width joiner keeps a backslash from starting an ASS escape.
+    return (str:gsub("\\", "\\\226\129\160"):gsub("{", "\\{"):gsub("\n", " "))
+end
+
+local function text(out, x, y, size, color, str)
+    out[#out + 1] = string.format("{\\an5\\pos(%.1f,%.1f)\\bord0\\shad0\\fs%.1f\\1c&H%s&}%s",
+        x, y, size, color, escape(str))
+end
+
+local function format_time(t)
+    t = math.max(0, math.floor(t or 0))
+    local h, m, s = math.floor(t / 3600), math.floor(t / 60) % 60, t % 60
+    if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+    return string.format("%02d:%02d", m, s)
+end
+
+local function clear_thumb()
+    if state.thumb_shown then
+        mp.commandv("script-message-to", "thumbfast", "clear")
+        state.thumb_shown = false
+    end
+end
+
+local function chapter_at(time)
+    local title
+    for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
+        if c.time > time then break end
+        title = c.title
+    end
+    return title
+end
+
+local function draw_preview(out, l)
+    local m, press = state.mouse, state.press
+    local seeking = press and press.kind == "seek"
+    local hovering = not press and m.hover and inside(l.seek, m.x, m.y)
+    local duration = mp.get_property_number("duration", 0)
+    if not (seeking or hovering) or duration <= 0 then
+        clear_thumb()
+        return
+    end
+
+    local s = l.s
+    local time = duration * fraction(l.seek, m.x)
+    local title = chapter_at(time)
+    local thumb = not thumbfast.disabled and thumbfast.width > 0 and thumbfast.height > 0
+    local tw, th = thumb and thumbfast.width or 0, thumb and thumbfast.height or 0
+    local text_h = (title and 30 or 16) * s
+    local height = th + text_h
+    local above = l.panel.y0 - 6 * s - height >= 0
+    local top = above and l.panel.y0 - 6 * s - height or l.panel.y1 + 6 * s
+    local half = math.max(tw / 2, 30 * s)
+    local cx = clamp(m.x, half + 4, l.w - half - 4)
+
+    rect(out, BLACK, opts.bg_alpha, cx - half - 3 * s, top - 3 * s, cx + half + 3 * s, top + height, 4 * s)
+    local ty = top + th + 8 * s
+    if title then
+        text(out, cx, ty, 11 * s, GREY, title)
+        ty = ty + 14 * s
+    end
+    text(out, cx, ty, 12 * s, WHITE, format_time(time))
+
+    if thumb then
+        mp.commandv("script-message-to", "thumbfast", "thumb", time,
+            math.floor(cx - tw / 2 + 0.5), math.floor(top + 0.5))
+        state.thumb_shown = true
+    else
+        clear_thumb()
+    end
+end
+
+local SECTION = "iina-osc"
+
+local function render()
+    local l = state.visible and layout()
+    if l then
+        local p = l.panel
+        mp.set_mouse_area(p.x0, p.y0, p.x1, p.y1, SECTION)
+    else
+        mp.set_mouse_area(0, 0, 0, 0, SECTION)
+    end
+    if not l then
+        clear_thumb()
+        overlay:remove()
+        return
+    end
+
+    local out, s = {}, l.s
+    local p = l.panel
+    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 10 * s)
+
+    local muted = mp.get_property_bool("mute", false)
+    icon(out, GREY, l.mute, muted and ICONS.muted or ICONS.speaker)
+
+    local function slider(box, value, knob_w, knob_h)
+        local cy = (box.y0 + box.y1) / 2
+        local x = box.x0 + (box.x1 - box.x0) * value
+        rect(out, DARK, 0, box.x0, cy - 2 * s, box.x1, cy + 2 * s, 2 * s)
+        rect(out, GREY, 0, box.x0, cy - 2 * s, x, cy + 2 * s, 2 * s)
+        return x, cy, function()
+            rect(out, WHITE, 0, x - knob_w * s / 2, cy - knob_h * s / 2,
+                x + knob_w * s / 2, cy + knob_h * s / 2, math.min(knob_w, knob_h) * s / 2)
+        end
+    end
+
+    local volume_max = mp.get_property_number("volume-max", 100)
+    local volume = mp.get_property_number("volume", 0)
+    local _, _, volume_knob = slider(l.volume, clamp(volume / volume_max, 0, 1), 12, 9)
+    volume_knob()
+
+    icon(out, WHITE, l.back, ICONS.back)
+    icon(out, WHITE, l.play, mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    icon(out, WHITE, l.forward, ICONS.forward)
+    for _, name in ipairs({ "audio", "subs", "list", "full" }) do
+        local b, pad = l[name], 3 * s
+        icon(out, GREY, { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }, ICONS[name])
+    end
+
+    local time = mp.get_property_number("time-pos", 0)
+    local duration = mp.get_property_number("duration", 0)
+    local _, cy, seek_knob = slider(l.seek, duration > 0 and clamp(time / duration, 0, 1) or 0, 4, 14)
+    if duration > 0 then
+        for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
+            if c.time > 0 and c.time < duration then
+                local x = l.seek.x0 + (l.seek.x1 - l.seek.x0) * c.time / duration
+                rect(out, BLACK, 0, x - 0.6 * s, cy - 2 * s, x + 0.6 * s, cy + 2 * s)
+            end
+        end
+    end
+    seek_knob()
+
+    local right = state.remaining and ("-" .. format_time(duration - time)) or format_time(duration)
+    text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 11 * s, GREY, format_time(time))
+    text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 11 * s, GREY, right)
+
+    draw_preview(out, l)
+
+    overlay.res_x, overlay.res_y = l.w, l.h
+    overlay.data = table.concat(out, "\n")
+    overlay:update()
+end
+
+---------------------------------------------------------------------------
+-- Actions
+
+local ACTIONS = {
+    mute = function() mp.commandv("cycle", "mute") end,
+    play = function() mp.commandv("cycle", "pause") end,
+    back = function() mp.commandv("seek", -opts.seek_step, "relative+exact") end,
+    forward = function() mp.commandv("seek", opts.seek_step, "relative+exact") end,
+    audio = function() mp.commandv("script-binding", "select/select-aid") end,
+    subs = function() mp.commandv("script-binding", "select/select-sid") end,
+    list = function() mp.commandv("script-binding", "select/select-playlist") end,
+    full = function() mp.commandv("cycle", "fullscreen") end,
+    time_right = function() state.remaining = not state.remaining end,
+}
+
+-- Right click on the arrows changes the playlist item.
+local ALT_ACTIONS = {
+    back = function() mp.commandv("playlist-prev") end,
+    forward = function() mp.commandv("playlist-next") end,
+}
+
+local function drag_to(l, x, y)
+    local press = state.press
+    -- A click that jitters is not a drag.
+    if not press.moved and math.abs(x - press.x) <= 3 * l.s and math.abs(y - press.y) <= 3 * l.s then
+        return
+    end
+    local pw, ph = l.panel.x1 - l.panel.x0, l.panel.y1 - l.panel.y0
+    local cx = clamp(x - press.dx, pw / 2, l.w - pw / 2)
+    local cy = clamp(y - press.dy, ph / 2, l.h - ph / 2)
+    state.pos = { x = cx / l.w, y = cy / l.h }
+    press.moved = true
+end
+
+local function apply_press(l)
+    local press, m = state.press, state.mouse
+    if press.kind == "drag" then
+        drag_to(l, m.x, m.y)
+    elseif press.kind == "seek" then
+        mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+keyframes")
+    elseif press.kind == "volume" then
+        mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * fraction(l.volume, m.x))
+    end
+end
+
+-- The pointer as it is now; the observed copy may be one event behind.
+local function refresh_mouse()
+    local m = mp.get_property_native("mouse-pos")
+    if m then state.mouse = { x = m.x, y = m.y, hover = m.hover } end
+end
+
+local function restart_hide_timer()
+    hide_timer:kill()
+    hide_timer:resume()
+end
+
+local function finish_press(canceled)
+    local press, l = state.press, layout()
+    if canceled then
+        if press and press.kind == "drag" then state.pos = press.origin end
+        press = nil
+    end
+    state.dragged = press ~= nil and press.kind == "drag" and press.moved == true
+    state.press = nil
+    if press and l then
+        if press.kind == "drag" and press.moved then
+            save_position()
+        elseif press.kind == "seek" then
+            mp.commandv("seek", 100 * fraction(l.seek, state.mouse.x), "absolute-percent+exact")
+        elseif press.kind == "button" and hit(l, state.mouse.x, state.mouse.y) == press.name then
+            ACTIONS[press.name]()
+        end
+    end
+    restart_hide_timer()
+    render()
+end
+
+local function on_left(event)
+    refresh_mouse()
+    if event.event == "down" then
+        local l = layout()
+        if not (l and state.visible) then return end
+        -- mpv routed the click here, so it is on the panel even if the pointer
+        -- has moved off it since.
+        local name = hit(l, state.mouse.x, state.mouse.y) or "panel"
+        if name == "seek" or name == "volume" then
+            state.press = { kind = name }
+            apply_press(l)
+        elseif name == "panel" then
+            state.press = {
+                kind = "drag",
+                origin = state.pos,
+                x = state.mouse.x,
+                y = state.mouse.y,
+                dx = state.mouse.x - (l.panel.x0 + l.panel.x1) / 2,
+                dy = state.mouse.y - (l.panel.y0 + l.panel.y1) / 2,
+            }
+        else
+            state.press = { kind = "button", name = name }
+        end
+        render()
+    elseif event.event == "up" and state.press then
+        finish_press(event.canceled)
+    end
+end
+
+local function on_right()
+    refresh_mouse()
+    local l = layout()
+    local name = l and hit(l, state.mouse.x, state.mouse.y)
+    if ALT_ACTIONS[name] then ALT_ACTIONS[name]() end
+end
+
+local function on_double()
+    refresh_mouse()
+    local l = layout()
+    if l and not state.dragged and hit(l, state.mouse.x, state.mouse.y) == "panel" then
+        state.press = nil -- the second click has already started a drag
+        state.pos = { x = 0.5, y = 0.82 }
+        save_position()
+        render()
+    end
+end
+
+local function on_wheel(direction, event)
+    if event.event == "up" then return end
+    direction = direction * (event.scale or 1)
+    refresh_mouse()
+    local l = layout()
+    local name = l and hit(l, state.mouse.x, state.mouse.y)
+    if name == "seek" then
+        mp.commandv("seek", direction * opts.seek_step, "relative+exact")
+    elseif name == "volume" or name == "mute" then
+        mp.commandv("add", "volume", direction * 2)
+    end
+end
+
+-- A forced input section limited to the panel: mpv itself decides at the time of
+-- each click whether it belongs to the panel, and does not drag the window
+-- from there. The user's own bindings work everywhere else.
+local HANDLERS = {
+    { "MBTN_LEFT", "left", on_left, { complex = true } },
+    { "MBTN_LEFT_DBL", "left-double", on_double },
+    { "MBTN_RIGHT", "right", on_right },
+    { "WHEEL_UP", "wheel-up", function(e) on_wheel(1, e) end, { complex = true, scalable = true } },
+    { "WHEEL_DOWN", "wheel-down", function(e) on_wheel(-1, e) end, { complex = true, scalable = true } },
+}
+
+do
+    local lines = {}
+    for _, h in ipairs(HANDLERS) do
+        mp.add_key_binding(nil, h[2], h[3], h[4])
+        lines[#lines + 1] = string.format("%s script-binding %s/%s", h[1], mp.get_script_name(), h[2])
+    end
+    mp.commandv("define-section", SECTION, table.concat(lines, "\n") .. "\n", "force")
+    mp.set_mouse_area(0, 0, 0, 0, SECTION)
+    mp.commandv("enable-section", SECTION)
+end
+
+local function hide()
+    local l, m = layout(), state.mouse
+    if state.press or (l and m.hover and inside(l.panel, m.x, m.y)) then return end
+    state.visible = false
+    render()
+end
+
+---------------------------------------------------------------------------
+-- Events
+
+hide_timer = mp.add_timeout(opts.hide_timeout, hide)
+hide_timer:kill()
+
+mp.observe_property("mouse-pos", "native", function(_, mouse)
+    if not mouse then return end
+    local moved = mouse.x ~= state.mouse.x or mouse.y ~= state.mouse.y
+    state.mouse = { x = mouse.x, y = mouse.y, hover = mouse.hover }
+    if state.press then
+        local l = layout()
+        if l then apply_press(l) end
+    elseif not mouse.hover then
+        state.visible = false
+    elseif moved and not mp.get_property_bool("idle-active", false) then
+        state.visible = true
+        restart_hide_timer()
+    end
+    render()
+end)
+
+local function redraw()
+    if state.visible then render() end
+end
+
+-- A resize can move the panel away from a resting pointer.
+mp.observe_property("osd-dimensions", "native", function()
+    if state.visible then
+        restart_hide_timer()
+        render()
+    end
+end)
+
+for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chapter-list",
+    "display-hidpi-scale" }) do
+    mp.observe_property(name, "native", redraw)
+end
+
+mp.observe_property("idle-active", "bool", function(_, idle)
+    if idle then
+        if state.press then finish_press(true) end
+        state.visible = false
+        render()
+    end
+end)
+
+mp.register_script_message("thumbfast-info", function(json)
+    local data = utils.parse_json(json)
+    if type(data) == "table" and data.width and data.height then
+        thumbfast = data
+    else
+        msg.error("thumbfast-info: unexpected payload")
+    end
+end)
+
+load_position()
+mp.set_property("osc", "no")
