@@ -141,13 +141,13 @@ reset(nil, 0)
 move(10, 10)
 assert(overlay.shown, "panel is shown on mouse movement")
 assert(not captured(), "no capture away from the panel")
-move(at(24, 26))
+move(at(230, 26))
 assert(captured())
 timer()
 assert(overlay.shown, "stays while the pointer rests on it")
 move(10, 10); timer()
 assert(not overlay.shown)
-move(at(24, 26)); move(10, 10); timer()
+move(at(230, 26)); move(10, 10); timer()
 assert(areas["iina-osc"][3] == 0 and areas["iina-osc-volume"][3] == 0, "hidden panel captures nothing")
 
 -- mpv reports the pointer gone while the window switches to or from
@@ -157,7 +157,7 @@ local function leave()
     props["mouse-pos"] = { x = 0, y = 0, hover = false }
     observers["mouse-pos"]("mouse-pos", props["mouse-pos"])
 end
-move(at(24, 26))
+move(at(230, 26))
 now = 10
 observers.fullscreen("fullscreen", true)
 now = 10.5
@@ -170,7 +170,7 @@ assert(not overlay.shown, "panel stays after the pointer left")
 
 -- An aborted press does nothing.
 reset()
-move(at(24, 26)); down(); up(true)
+move(at(230, 26)); down(); up(true)
 assert(#commands == 0, "canceled press acted")
 
 -- Double-click resets the position although its second press began a drag.
@@ -180,17 +180,17 @@ local f2 = assert(io.open(p2)); local after = f2:read("*a"); f2:close()
 assert(after == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', after)
 
 -- Buttons fire on release over the same button only.
-click(at(24, 26)); assert(last() == "cycle pause", last())
+click(at(230, 26)); assert(last() == "cycle pause", last())
 local before = #commands
-move(at(24, 26)); key("MBTN_RIGHT"); assert(#commands == before, "right click acted")
+move(at(230, 26)); key("MBTN_RIGHT"); assert(#commands == before, "right click acted")
 local count = #commands
-move(at(24, 26)); down(); move(at(60, 26)); up()
+move(at(230, 26)); down(); move(at(60, 26)); up()
 assert(#commands == count, "released elsewhere")
 
 -- A canceled drag goes back; a second press right after a drag does not reset.
 local p3 = reset('{"x":0.250000,"y":0.250000}')
 move(270, 195); down(); move(500, 500); up(true)
-click(170 + 24, 185.5 + 26); assert(last() == "cycle pause", "panel is back")
+click(170 + 230, 185.5 + 26); assert(last() == "cycle pause", "panel is back")
 move(270, 195); down(); move(370, 195); up()
 move(370, 195); down(); key("MBTN_LEFT_DBL"); up()
 local f3 = assert(io.open(p3)); local kept = f3:read("*a"); f3:close()
@@ -198,9 +198,9 @@ assert(kept == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', kept)
 
 -- The subtitle buttons open the menu of their own track.
 reset()
-move(at(60, 26))
-click(at(60, 26)); assert(last() == "script-binding select/select-sid", last())
-click(at(96, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
+move(at(24, 26))
+click(at(24, 26)); assert(last() == "script-binding select/select-sid", last())
+click(at(60, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
 
 -- A trackpad's fractional wheel step seeks a fraction.
 reset()
@@ -242,7 +242,7 @@ assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000}', 230
 
 -- The saved position is loaded: the play button follows the panel.
 reset(string.format('{"x":%f,"y":%f}', 230 / 1600, 39.5 / 900))
-click(24, 26); assert(last() == "cycle pause", last())
+click(230, 26); assert(last() == "cycle pause", last())
 
 -- A click without movement saves nothing.
 path = reset()
@@ -265,7 +265,7 @@ local function drawn() return select(2, overlay.data:gsub("\\p1", "")) end
 for _, bad in ipairs({ 11, -1, 0 / 0 }) do
     reset(nil, bad)
     now = 30
-    move(at(24, 26)); move(10, 10); timer()
+    move(at(230, 26)); move(10, 10); timer()
     assert(fade.timer.running and overlay.shown, "no fade for " .. tostring(bad))
     now = 30.1
     fade.tick()
@@ -278,7 +278,7 @@ end
 -- Hiding fades out: still drawn, but it takes no clicks, then it is removed.
 reset()
 now = 20
-move(at(24, 26)); move(10, 10); timer()
+move(at(230, 26)); move(10, 10); timer()
 assert(fade.timer.running and overlay.shown and areas["iina-osc"][3] == 0 and areas["iina-osc-volume"][3] == 0, "no fade")
 now = 20.1
 fade.tick()
@@ -290,7 +290,7 @@ for a in overlay.data:gmatch("\\[13]a&H(%x%x)&") do
 end
 assert(faded > 10, faded)
 -- The pointer moving mid-fade brings the panel back at once.
-move(at(24, 26))
+move(at(230, 26))
 assert(not fade.timer.running and captured() and overlay.data:find("\\1a&H00&", 1, true), "fade not stopped")
 move(10, 10); timer()
 now = 20.5
@@ -301,7 +301,7 @@ assert(not fade.timer.running and not overlay.shown, "fade never ends")
 reset()
 move(at(130, 8)); local bare = drawn()
 -- The highlight and the tooltip's background.
-move(at(24, 26)); assert(drawn() == bare + 2, "no highlight")
+move(at(230, 26)); assert(drawn() == bare + 2, "no highlight")
 down(); assert(drawn() == bare + 2, "no highlight while pressed")
 move(at(60, 26)); assert(drawn() == bare, "another button highlighted during a press")
 up()
@@ -313,7 +313,7 @@ up()
 
 -- fade_duration=0 hides at once.
 reset(nil, 0)
-move(at(24, 26)); move(10, 10); timer()
+move(at(230, 26)); move(10, 10); timer()
 assert(not overlay.shown and not fade.timer.running)
 
 local function fresh(saved) return reset(saved, 0) end
@@ -327,19 +327,19 @@ end
 -- A state file of an earlier version names a style, which is ignored; its
 -- position is kept, and the next save writes the position alone.
 local old = reset('{"x":0.250000,"y":0.250000,"style":"round"}', 0)
-click(170 + 24, 185.5 + 26); assert(last() == "cycle pause", "saved position lost: " .. last())
+click(170 + 230, 185.5 + 26); assert(last() == "cycle pause", "saved position lost: " .. last())
 move(270, 195); down(); move(370, 195); up()
 assert(saved_in(old) == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', saved_in(old))
 
 fresh()
-move(at(24, 24))
+move(at(230, 24))
 assert(has("01:40") and has("-15:00") and captured(), "panel not shown")
-click(at(24, 24)); assert(last() == "cycle pause", last())
+click(at(230, 24)); assert(last() == "cycle pause", last())
 click(at(328, 24)); assert(last() == "playlist-prev", last())
 click(at(400, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
 click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
-move(at(24, 24)); timer()
+move(at(230, 24)); timer()
 assert(overlay.shown and captured(), "hidden while the pointer rests on it")
 move(10, 10)
 assert(not captured(), "captured away from the panel")
@@ -348,14 +348,14 @@ assert(not overlay.shown, "panel does not hide")
 
 -- Slightly rounded corners, icons with sharp ones, and rounded icon frames.
 fresh()
-move(at(24, 24))
+move(at(230, 24))
 assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
-assert(has("m 587.6 716.2"), "icons have rounded corners")
+assert(has("m 791.2 713.2"), "icons have rounded corners")
 -- The frames of the two subtitle icons are of one size, curved from 1.8 before
 -- their corners: the top edge (y 2 of the grid) of each ends at x 19.45. Their
--- buttons' icons start at x 619 and 655, y 713.5.
-for _, edge in ipairs({ { "636.8", "639.2" }, { "672.8", "675.2" } }) do
+-- buttons' icons start at x 583 and 619, y 713.5.
+for _, edge in ipairs({ { "600.8", "603.2" }, { "636.8", "639.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
@@ -376,7 +376,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 24, 60, 96, 132, 168, 328, 364, 400, 436 }
+local BUTTONS_X = { 230, 24, 60, 96, 132, 328, 364, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
@@ -521,47 +521,47 @@ end
 for _, name in ipairs({ "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility", "track-list" }) do
     assert(observers[name], "no redraw on " .. name)
 end
-move(at(201, 34))
+move(at(165, 34))
 local idle_pl, idle_en = label_colour("PL"), label_colour("EN")
 local function elements() return select(2, overlay.data:gsub("\n", "")) end
 local idle_elements = elements()
 assert(idle_pl == "808080" and idle_en == "808080", "language buttons not grey")
-click(at(201, 34))
+click(at(165, 34))
 assert(subs() == "3 nil 100 nil", "PL button on: " .. subs())
 observers.sid()
 assert(label_colour("PL") == "FFFFFF" and label_colour("EN") == "808080", "PL button not lit")
 assert(elements() == idle_elements, "a lit button is filled")
-click(at(201, 18))
+click(at(165, 18))
 assert(subs() == "3 4 100 0", "EN button on: " .. subs())
 observers["secondary-sid"]()
 assert(label_colour("EN") == "FFFFFF", "EN button not lit")
-click(at(201, 34))
+click(at(165, 34))
 assert(subs() == "no 4 100 0", "PL button off: " .. subs())
 observers.sid()
 assert(label_colour("PL") == idle_pl, "PL button stays lit")
 -- A track the other place holds moves over.
 props.sid, props["secondary-sid"] = 4, "no"
-click(at(201, 18))
+click(at(165, 18))
 assert(subs() == "no 4 100 0", "track not moved: " .. subs())
 fresh()
 props["track-list"] = {}
 said = nil
-move(at(201, 34))
-click(at(201, 34))
+move(at(165, 34))
+click(at(165, 34))
 assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
 
 -- A button says what it does while the pointer is over it, and only then.
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
-for x, label in pairs({ [24] = "Pause", [60] = "Subtitles", [96] = "Second subtitles",
-        [132] = "Audio track", [168] = "Both: PL below, EN above (n)", [328] = "Previous file",
+for x, label in pairs({ [230] = "Pause", [24] = "Subtitles", [60] = "Second subtitles",
+        [96] = "Audio track", [132] = "Both: PL below, EN above (n)", [328] = "Previous file",
         [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
 move(at(4, 4))
 assert(not has("Fullscreen") and not has("Pause"), "tooltip without a button under the pointer")
 props.pause, props.mute, props.fullscreen = true, true, true
-assert(tip(24) == "Play" and tip(436) == "Exit fullscreen", "tooltip of the state")
+assert(tip(230) == "Play" and tip(436) == "Exit fullscreen", "tooltip of the state")
 -- A press held on a button keeps its tooltip; dragged off, it has none.
 down()
 assert(has("Exit fullscreen"), "tooltip gone on a press")
@@ -606,7 +606,7 @@ do
     -- 50 to the left: the slider, centred at x 1552, goes to 1502.
     move(50, 100); click_bar({ event = "up" })
     local sent = #commands
-    click(at(24, 26))
+    click(at(230, 26))
     assert(#commands == sent + 1 and last() == "cycle pause", "a click on the vertical slider dragged the panel: " .. last())
     move(1486, 330); assert(captured(), "the vertical slider did not follow its drag")
     -- The second press of a double-click drags no more.
@@ -614,7 +614,7 @@ do
     move(1536, 330); assert(captured(), "the double-clicked slider was dragged on")
     -- A click on the panel whose pointer has moved onto the slider since stays
     -- the panel's, and the other way round, without pressing what is under it.
-    move(at(24, 26))
+    move(at(230, 26))
     local click_panel = handlers[routed().MBTN_LEFT]
     props["mouse-pos"] = { x = 1552, y = 470, hover = true }
     sent = #commands
@@ -622,7 +622,7 @@ do
     assert(#commands == sent, "a panel click pressed the slider: " .. last())
     move(1536, 330)
     local from_bar = handlers[routed().MBTN_LEFT]
-    local x, y = at(24, 26)
+    local x, y = at(230, 26)
     props["mouse-pos"] = { x = x, y = y, hover = true }
     from_bar({ event = "down" }); from_bar({ event = "up" })
     assert(#commands == sent, "a slider click pressed the panel: " .. last())
@@ -633,7 +633,7 @@ end
 down(); move(736, 330); up()
 assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000}', saved_in(p5))
 move(736, 330); down(); move(200, 600); up(true)
-move(at(24, 26)); click(at(24, 26)); assert(last() == "cycle pause", "the panel moved: " .. last())
+move(at(230, 26)); click(at(230, 26)); assert(last() == "cycle pause", "the panel moved: " .. last())
 move(736, 330); assert(captured(), "a canceled drag stayed")
 down(); up(); down(); key("MBTN_LEFT_DBL"); up()
 assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', saved_in(p5))
@@ -651,14 +651,21 @@ assert(routed() == sections["iina-osc-volume"].keys, "the panel's section comes 
 -- The icon turns on both languages; EN stands over PL beside it.
 fresh()
 props["track-list"] = TRACKS
-move(at(168, 26))
-click(at(168, 26))
+move(at(132, 26))
+click(at(132, 26))
 assert(subs() == "3 4 100 0", "both button on: " .. subs())
-click(at(168, 26))
+click(at(132, 26))
 assert(subs() == "no no 100 0", "both button off: " .. subs())
 for y, label in pairs({ [18] = "EN subtitles at the top", [34] = "PL subtitles at the bottom" }) do
-    move(at(201, y))
+    move(at(165, y))
     assert(overlay.data:match("}([%a][^\n{}]*)$") == label, "tooltip at height " .. y)
 end
+
+-- Play is in the middle of the panel (x 800) and larger than the other icons:
+-- its button is 40 units, its pause bars from y 713.25 to 735.75.
+fresh()
+move(at(130, 8))
+assert(has("m 791.2 713.2") and has("735.8"), "play is not large in the middle")
+click(at(211, 45)); assert(last() == "cycle pause", "play's corner: " .. last())
 
 print("ok")

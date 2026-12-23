@@ -73,7 +73,7 @@ ends.
 - The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the
   vertical slider.
-- The left button plays and pauses; the arrows go to the previous and next
+- The large button in the middle plays and pauses; the arrows go to the previous and next
   playlist item. The time on the right is what remains.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
