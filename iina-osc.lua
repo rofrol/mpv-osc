@@ -29,6 +29,8 @@ if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_dur
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
 local PANEL_W, PANEL_H = 460, 79
 local TIMELINE_H = 30
+-- The vertical volume slider, a small panel of its own.
+local BAR_W, BAR_H = 38, 172
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
@@ -38,6 +40,7 @@ local state = {
     mouse = { x = -1, y = -1, hover = false },
     -- Panel centre as a fraction of the window, so it survives resizes.
     pos = { x = 0.5, y = 0.82 },
+    bar = { x = 0.97, y = 0.45 }, -- the vertical slider's centre, likewise
     dragged = false, -- the last finished press moved the panel
     press = nil,  -- nil, or { kind = "drag" | "seek" | "volume" | "button", ... }
     thumb_shown = false,
@@ -77,6 +80,10 @@ local function load_position()
     if not data then return end
     if type(data.x) == "number" and type(data.y) == "number" then
         state.pos = { x = clamp(data.x, 0, 1), y = clamp(data.y, 0, 1) }
+        -- A file from before the vertical slider has no place for it.
+        if type(data.vx) == "number" and type(data.vy) == "number" then
+            state.bar = { x = clamp(data.vx, 0, 1), y = clamp(data.vy, 0, 1) }
+        end
     else
         msg.warn("ignoring unreadable " .. path)
     end
@@ -97,7 +104,7 @@ local function save_position()
         msg.warn("cannot save the panel position: " .. tostring(err))
         return
     end
-    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y }))
+    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y }))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
     if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
@@ -122,6 +129,14 @@ local function layout()
         return { x0 = x + ux * s, y0 = y + uy * s, x1 = x + (ux + uw) * s, y1 = y + (uy + uh) * s }
     end
 
+    -- A low window shrinks the vertical slider alone.
+    local vs = math.min(s, h / (BAR_H + 8))
+    local bx = clamp(state.bar.x * w - BAR_W * vs / 2, 0, w - BAR_W * vs)
+    local by = clamp(state.bar.y * h - BAR_H * vs / 2, 0, h - BAR_H * vs)
+    local function vbox(ux, uy, uw, uh)
+        return { x0 = bx + ux * vs, y0 = by + uy * vs, x1 = bx + (ux + uw) * vs, y1 = by + (uy + uh) * vs }
+    end
+
     local function button(ux) return box(ux, 10, 32, 32) end
     return {
         w = w, h = h, s = s,
@@ -133,6 +148,7 @@ local function layout()
         subs = button(132), subs2 = button(168), audio = button(204), below = button(240), above = button(276),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
+        bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
     }
 end
 
@@ -140,15 +156,19 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "play", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
-local SLIDERS = { "seek", "volume" }
-
+local BUTTONS = { "vmute", "mute", "play", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+-- The vertical slider is drawn over the panel, so it comes first.
 local function hit(l, x, y)
-    for _, name in ipairs(SLIDERS) do
+    if inside(l.bar, x, y) then
+        if inside(l.vvolume, x, y) then return "vvolume" end
+        if inside(l.vmute, x, y) then return "vmute" end
+        return "bar"
+    end
+    for _, name in ipairs({ "seek", "volume" }) do
         if inside(l[name], x, y) then return name end
     end
     for _, name in ipairs(BUTTONS) do
-        if inside(l[name], x, y) then return name end
+        if name ~= "vmute" and inside(l[name], x, y) then return name end
     end
     if inside(l.panel, x, y) then return "panel" end
     return nil
@@ -413,6 +433,7 @@ local function draw_preview(out, l)
 end
 
 local SECTION = "iina-osc"
+local BAR_SECTION = SECTION .. "-volume"
 
 local function stop_fade()
     fade_start = nil
@@ -427,13 +448,13 @@ end
 local LINE_COLOR = "0000FF"
 
 -- The button under the pointer, or the one being pressed, is highlighted.
-local function draw_highlight(out, l)
-    local s = l.s
+local function draw_highlight(out, l, of_bar)
+    local s = of_bar and (l.bar.x1 - l.bar.x0) / BAR_W or l.s
     local m, press = state.mouse, state.press
     local hovered = state.visible and m.hover and hit(l, m.x, m.y)
     if press and not (press.kind == "button" and press.name == hovered) then hovered = nil end
     for _, name in ipairs(BUTTONS) do
-        if name == hovered then
+        if name == hovered and (name == "vmute") == of_bar then
             local b = l[name]
             rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
@@ -476,6 +497,7 @@ end
 local TIPS = {
     play = function() return mp.get_property_bool("pause", false) and "Play" or "Pause" end,
     mute = function() return mp.get_property_bool("mute", false) and "Unmute" or "Mute" end,
+    vmute = function() return mp.get_property_bool("mute", false) and "Unmute" or "Mute" end,
     subs = function() return "Subtitles" end,
     subs2 = function() return "Second subtitles" end,
     audio = function() return "Audio track" end,
@@ -496,8 +518,34 @@ local function draw_tip(out, l, name)
     local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
     local top = l.panel.y0 - height - 4 * s
     if top < 0 then top = l.panel.y1 + 4 * s end
+    -- The vertical slider's is beside it: to the left, or right with no room.
+    if name == "vmute" then
+        cx = l.bar.x0 - 4 * s - half
+        if cx < half then cx = clamp(l.bar.x1 + 4 * s + half, half, l.w - half) end
+        top = clamp((b.y0 + b.y1 - height) / 2, 0, l.h - height)
+    end
     rect(out, BLACK, opts.bg_alpha, cx - half, top, cx + half, top + height, 2 * s)
     text(out, cx, top + height / 2, 12 * s, WHITE, label)
+end
+
+local function draw_bar(out, l)
+    local bar, v = l.bar, l.vvolume
+    local s = (bar.x1 - bar.x0) / BAR_W
+    rect(out, BLACK, opts.bg_alpha, bar.x0, bar.y0, bar.x1, bar.y1, 2 * s)
+    local volume, volume_max = mp.get_property_number("volume", 0), mp.get_property_number("volume-max", 100)
+    local y = v.y1 - (v.y1 - v.y0) * clamp(volume / volume_max, 0, 1)
+    rect(out, WHITE, 237, v.x0, v.y0, v.x1, v.y1, 2 * s)
+    if volume_max > 100 then
+        local ny = v.y1 - (v.y1 - v.y0) * 100 / volume_max
+        rect(out, GREY, 0, v.x0, ny - 0.8 * s, v.x0 + 6 * s, ny + 0.8 * s)
+    end
+    rect(out, WHITE, 0, v.x0, clamp(y - s, v.y0, v.y1 - 2 * s), v.x1, clamp(y + s, v.y0 + 2 * s, v.y1))
+    local pointer = state.mouse
+    if state.visible and pointer.hover and inside(v, pointer.x, pointer.y) then
+        rect(out, WHITE, 150, v.x0, pointer.y - 0.5 * s, v.x1, pointer.y + 0.5 * s)
+    end
+    text(out, (bar.x0 + bar.x1) / 2, bar.y0 + 15 * s, 13 * s, WHITE, string.format("%.0f", volume))
+    icon(out, WHITE, padded(l.vmute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
 end
 
 -- uosc's look: flat black, small corners, a tall timeline with a thin position
@@ -506,7 +554,7 @@ local function draw_panel(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.seek, l.volume
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
-    local hovered = draw_highlight(out, l)
+    local hovered = draw_highlight(out, l, false)
 
     local function button(name, path)
         icon(out, WHITE, padded(l[name], 5 * s), path)
@@ -573,6 +621,8 @@ local function draw_panel(out, l)
     text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
     text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
         duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
+    draw_bar(out, l)
+    draw_highlight(out, l, true)
     if TIPS[hovered] then draw_tip(out, l, hovered) end
 end
 
@@ -586,10 +636,12 @@ local function render()
     end
     local l = (state.visible or fade_start) and layout()
     if l and state.visible then
-        local p = l.panel
+        local p, b = l.panel, l.bar
         mp.set_mouse_area(p.x0, p.y0, p.x1, p.y1, SECTION)
+        mp.set_mouse_area(b.x0, b.y0, b.x1, b.y1, BAR_SECTION)
     else
         mp.set_mouse_area(0, 0, 0, 0, SECTION)
+        mp.set_mouse_area(0, 0, 0, 0, BAR_SECTION)
     end
     if not l then
         clear_thumb()
@@ -684,6 +736,7 @@ local ACTIONS = {
     below = function() toggle_place("below") end,
     above = function() toggle_place("above") end,
     mute = function() mp.commandv("cycle", "mute") end,
+    vmute = function() mp.commandv("cycle", "mute") end,
     play = function() mp.commandv("cycle", "pause") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
     subs = function() mp.commandv("script-binding", "select/select-sid") end,
@@ -700,10 +753,11 @@ local function drag_to(l, x, y)
     if not press.moved and math.abs(x - press.x) <= 3 * l.s and math.abs(y - press.y) <= 3 * l.s then
         return
     end
-    local pw, ph = l.panel.x1 - l.panel.x0, l.panel.y1 - l.panel.y0
+    local box = l[press.box]
+    local pw, ph = box.x1 - box.x0, box.y1 - box.y0
     local cx = clamp(x - press.dx, pw / 2, l.w - pw / 2)
     local cy = clamp(y - press.dy, ph / 2, l.h - ph / 2)
-    state.pos = { x = cx / l.w, y = cy / l.h }
+    state[press.key] = { x = cx / l.w, y = cy / l.h }
     press.moved = true
 end
 
@@ -717,6 +771,10 @@ local function apply_press(l)
         mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+exact")
     elseif press.kind == "volume" then
         mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * fraction(l.volume, m.x))
+    elseif press.kind == "vvolume" then
+        local v = l.vvolume
+        local level = clamp((v.y1 - m.y) / (v.y1 - v.y0), 0, 1)
+        mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * level)
     end
 end
 
@@ -734,7 +792,7 @@ end
 local function finish_press(canceled)
     local press, l = state.press, layout()
     if canceled then
-        if press and press.kind == "drag" then state.pos = press.origin end
+        if press and press.kind == "drag" then state[press.key] = press.origin end
         press = nil
     end
     state.dragged = press ~= nil and press.kind == "drag" and press.moved == true
@@ -752,25 +810,31 @@ local function finish_press(canceled)
     render()
 end
 
-local function on_left(event)
+-- `routed` is the box whose section mpv chose for the click.
+local function on_left(event, routed)
     refresh_mouse()
     if event.event == "down" then
         local l = layout()
         if not (l and state.visible) then return end
-        -- mpv routed the click here, so it is on the panel even if the pointer
-        -- has moved off it since.
-        local name = hit(l, state.mouse.x, state.mouse.y) or "panel"
-        if name == "seek" or name == "volume" then
+        -- mpv routed the click here, so it is on that box even if the pointer
+        -- has moved off it since, onto the other one too.
+        local name = hit(l, state.mouse.x, state.mouse.y)
+        local on_bar = name == "bar" or name == "vvolume" or name == "vmute"
+        if not name or on_bar ~= (routed == "bar") then name = routed or "panel" end
+        if name == "seek" or name == "volume" or name == "vvolume" then
             state.press = { kind = name }
             apply_press(l)
-        elseif name == "panel" then
+        elseif name == "panel" or name == "bar" then
+            local key = name == "bar" and "bar" or "pos"
             state.press = {
                 kind = "drag",
-                origin = state.pos,
+                box = name,
+                key = key,
+                origin = state[key],
                 x = state.mouse.x,
                 y = state.mouse.y,
-                dx = state.mouse.x - (l.panel.x0 + l.panel.x1) / 2,
-                dy = state.mouse.y - (l.panel.y0 + l.panel.y1) / 2,
+                dx = state.mouse.x - (l[name].x0 + l[name].x1) / 2,
+                dy = state.mouse.y - (l[name].y0 + l[name].y1) / 2,
             }
         else
             state.press = { kind = "button", name = name }
@@ -784,9 +848,10 @@ end
 local function on_double()
     refresh_mouse()
     local l = layout()
-    if l and not state.dragged and hit(l, state.mouse.x, state.mouse.y) == "panel" then
+    local name = l and hit(l, state.mouse.x, state.mouse.y)
+    if not state.dragged and (name == "panel" or name == "bar") then
         state.press = nil -- the second click has already started a drag
-        state.pos = { x = 0.5, y = 0.82 }
+        if name == "panel" then state.pos = { x = 0.5, y = 0.82 } else state.bar = { x = 0.97, y = 0.45 } end
         save_position()
         render()
     end
@@ -800,7 +865,7 @@ local function on_wheel(direction, event)
     local name = l and hit(l, state.mouse.x, state.mouse.y)
     if name == "seek" then
         mp.commandv("seek", direction * opts.seek_step, "relative+exact")
-    elseif name == "volume" or name == "mute" then
+    elseif name == "volume" or name == "mute" or name == "vvolume" or name == "vmute" or name == "bar" then
         mp.commandv("add", "volume", direction * 2)
     end
 end
@@ -818,14 +883,24 @@ local HANDLERS = {
 }
 
 do
-    local lines = {}
     for _, h in ipairs(HANDLERS) do
         mp.add_key_binding(nil, h[2], h[3], h[4])
-        lines[#lines + 1] = string.format("%s script-binding %s/%s", h[1], mp.get_script_name(), h[2])
     end
-    mp.commandv("define-section", SECTION, table.concat(lines, "\n") .. "\n", "force")
-    mp.set_mouse_area(0, 0, 0, 0, SECTION)
-    mp.commandv("enable-section", SECTION)
+    mp.add_key_binding(nil, "bar-left", function(e) on_left(e, "bar") end, { complex = true })
+    -- The same keys in both, but a click tells which box it was on. The vertical
+    -- slider's section is enabled last: where the two overlap, mpv prefers it,
+    -- as it is drawn on top.
+    for _, pair in ipairs({ { SECTION, "left" }, { BAR_SECTION, "bar-left" } }) do
+        local section, left = pair[1], pair[2]
+        local lines = {}
+        for _, h in ipairs(HANDLERS) do
+            local name = h[2] == "left" and left or h[2]
+            lines[#lines + 1] = string.format("%s script-binding %s/%s", h[1], mp.get_script_name(), name)
+        end
+        mp.commandv("define-section", section, table.concat(lines, "\n") .. "\n", "force")
+        mp.set_mouse_area(0, 0, 0, 0, section)
+        mp.commandv("enable-section", section)
+    end
 end
 
 local function fade_out()
@@ -838,7 +913,7 @@ end
 
 local function hide()
     local l, m = layout(), state.mouse
-    if state.press or (l and m.hover and inside(l.panel, m.x, m.y)) then return end
+    if state.press or (l and m.hover and hit(l, m.x, m.y)) then return end
     fade_out()
     render()
 end

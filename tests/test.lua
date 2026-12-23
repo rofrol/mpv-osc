@@ -1,14 +1,14 @@
 -- Run from the repository root: luajit tests/test.lua
 -- Drives iina-osc.lua against a fake `mp` through mouse events only.
 
-local commands, props, observers, handlers, messages, keys, area, timer
+local commands, props, observers, handlers, messages, sections, order, areas, timer
 local said
 local now = 0
 local fade
 local overlay
 
 local function reset(saved, fade_duration)
-    commands, observers, handlers, messages = {}, {}, {}, {}
+    commands, observers, handlers, messages, areas = {}, {}, {}, {}, {}
     props = { duration = 1000, ["time-pos"] = 100, volume = 50, ["volume-max"] = 100,
         pause = false }
     local path = os.tmpname()
@@ -41,12 +41,12 @@ local function reset(saved, fade_duration)
     function mp.register_script_message(n, f) messages[n] = f end
     function mp.add_key_binding(key, name, f, flags)
         if name == "dual-subs" then assert(key == "n", "dual subtitles key: " .. tostring(key)) end
-        local wants = name == "left" or name:match("^wheel") ~= nil
+        local wants = name == "left" or name == "bar-left" or name:match("^wheel") ~= nil
         assert(wants == ((flags and flags.complex) == true), name)
         handlers[name] = f
     end
     function mp.get_script_name() return "iina_osc" end
-    function mp.set_mouse_area(x0, y0, x1, y1) area = { x0, y0, x1, y1 } end
+    function mp.set_mouse_area(x0, y0, x1, y1, section) areas[section] = { x0, y0, x1, y1 } end
     function mp.add_timeout(_, f)
         timer = f
         return { kill = function() end, resume = function() end }
@@ -58,12 +58,17 @@ local function reset(saved, fade_duration)
         fade = { timer = t, tick = f }
         return t
     end
-    keys = {}
+    sections, order = {}, {}
     function mp.commandv(...)
         local a = { ... }
         if a[1] == "define-section" then
+            local keys = {}
             for key, name in a[3]:gmatch("(%S+) script%-binding iina_osc/(%S+)") do keys[key] = name end
-        elseif a[1] ~= "enable-section" then
+            sections[a[2]] = { keys = keys }
+        elseif a[1] == "enable-section" then
+            sections[a[2]].enabled = true
+            order[#order + 1] = a[2]
+        else
             commands[#commands + 1] = a
         end
     end
@@ -76,13 +81,19 @@ local function reset(saved, fade_duration)
     package.loaded["mp.utils"] = {
         parse_json = function(s)
             local x, y = s:match('"x":([%d.]+),"y":([%d.]+)')
-            if x then return { x = tonumber(x), y = tonumber(y), style = s:match('"style":"(%a+)"') } end
+            local vx, vy = s:match('"vx":([%d.]+),"vy":([%d.]+)')
+            if x then
+                return { x = tonumber(x), y = tonumber(y), vx = tonumber(vx), vy = tonumber(vy),
+                    style = s:match('"style":"(%a+)"') }
+            end
             local w, h = s:match('"width":(%d+),"height":(%d+)')
             if w then return { width = tonumber(w), height = tonumber(h) } end
         end,
         format_json = function(t)
-            for key in pairs(t) do assert(key == "x" or key == "y", "saved field: " .. key) end
-            return string.format('{"x":%f,"y":%f}', t.x, t.y)
+            for key in pairs(t) do
+                assert(key == "x" or key == "y" or key == "vx" or key == "vy", "saved field: " .. key)
+            end
+            return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f}', t.x, t.y, t.vx, t.vy)
         end,
     }
     dofile("iina-osc.lua")
@@ -96,18 +107,31 @@ local function move(x, y)
     props["mouse-pos"] = { x = x, y = y, hover = true }
     observers["mouse-pos"]("mouse-pos", props["mouse-pos"])
 end
--- Like mpv: a key reaches the section only inside its mouse area.
-local function captured()
+-- Like mpv: a key reaches an enabled section only inside its mouse area, and the
+-- section enabled last comes first.
+local function routed()
     local m = props["mouse-pos"]
-    return area[3] > area[1] and m.x >= area[1] and m.x <= area[3] and m.y >= area[2] and m.y <= area[4]
+    for i = #order, 1, -1 do
+        local a, section = areas[order[i]], sections[order[i]]
+        if a and section and section.enabled and a[3] > a[1]
+            and m.x >= a[1] and m.x <= a[3] and m.y >= a[2] and m.y <= a[4] then
+            return section.keys
+        end
+    end
 end
-local pressed
+local function captured() return routed() ~= nil end
+-- The handler of a key at the pointer.
+local function key(name, event) return handlers[assert(routed(), name .. " reaches no section")[name]](event) end
+local pressed, held
 local function down()
     pressed = captured()
-    if pressed then handlers[keys.MBTN_LEFT]({ event = "down" }) end
+    if pressed then
+        held = handlers[routed().MBTN_LEFT]
+        held({ event = "down" })
+    end
 end
 local function up(canceled)
-    if pressed then handlers[keys.MBTN_LEFT]({ event = "up", canceled = canceled }) end
+    if pressed then held({ event = "up", canceled = canceled }) end
 end
 local function click(x, y) move(x, y); down(); up() end
 local function last() return table.concat(commands[#commands] or {}, " ") end
@@ -124,7 +148,7 @@ assert(overlay.shown, "stays while the pointer rests on it")
 move(10, 10); timer()
 assert(not overlay.shown)
 move(at(24, 26)); move(10, 10); timer()
-assert(area[3] == 0, "hidden panel captures nothing")
+assert(areas["iina-osc"][3] == 0 and areas["iina-osc-volume"][3] == 0, "hidden panel captures nothing")
 
 -- mpv reports the pointer gone while the window switches to or from
 -- fullscreen: the panel stays. Outside a switch it hides.
@@ -151,15 +175,15 @@ assert(#commands == 0, "canceled press acted")
 
 -- Double-click resets the position although its second press began a drag.
 local p2 = reset('{"x":0.250000,"y":0.250000}')
-move(270, 195); down(); handlers[keys.MBTN_LEFT_DBL](); move(271, 195); up()
+move(270, 195); down(); key("MBTN_LEFT_DBL"); move(271, 195); up()
 local f2 = assert(io.open(p2)); local after = f2:read("*a"); f2:close()
-assert(after == '{"x":0.500000,"y":0.820000}', after)
+assert(after == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', after)
 
 -- Buttons fire on release over the same button only.
 click(at(24, 26)); assert(last() == "cycle pause", last())
 click(at(60, 26)); assert(last() == "cycle mute", last())
 local before = #commands
-move(at(24, 26)); handlers[keys.MBTN_RIGHT](); assert(#commands == before, "right click acted")
+move(at(24, 26)); key("MBTN_RIGHT"); assert(#commands == before, "right click acted")
 local count = #commands
 move(at(24, 26)); down(); move(at(60, 26)); up()
 assert(#commands == count, "released elsewhere")
@@ -169,9 +193,9 @@ local p3 = reset('{"x":0.250000,"y":0.250000}')
 move(270, 195); down(); move(500, 500); up(true)
 click(170 + 24, 185.5 + 26); assert(last() == "cycle pause", "panel is back")
 move(270, 195); down(); move(370, 195); up()
-move(370, 195); down(); handlers[keys.MBTN_LEFT_DBL](); up()
+move(370, 195); down(); key("MBTN_LEFT_DBL"); up()
 local f3 = assert(io.open(p3)); local kept = f3:read("*a"); f3:close()
-assert(kept == '{"x":0.312500,"y":0.250000}', kept)
+assert(kept == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', kept)
 
 -- The subtitle buttons open the menu of their own track.
 reset()
@@ -181,7 +205,7 @@ click(at(184, 26)); assert(last() == "script-binding select/select-secondary-sid
 
 -- A trackpad's fractional wheel step seeks a fraction.
 reset()
-move(at(230, 66)); handlers[keys.WHEEL_UP]({ event = "press", scale = 0.25 })
+move(at(230, 66)); key("WHEEL_UP", { event = "press", scale = 0.25 })
 local seeks = {}
 for _, c in ipairs(commands) do if c[1] == "seek" then seeks[#seeks + 1] = c[2] end end
 assert(#seeks == 1 and seeks[1] == 2.5, tostring(seeks[1]))
@@ -189,9 +213,9 @@ assert(#seeks == 1 and seeks[1] == 2.5, tostring(seeks[1]))
 -- A jittery click does not move the panel, so double-click still resets it.
 local p4 = reset('{"x":0.250000,"y":0.250000}')
 move(270, 195); down(); move(272, 195); up()
-move(272, 195); down(); handlers[keys.MBTN_LEFT_DBL](); up()
+move(272, 195); down(); key("MBTN_LEFT_DBL"); up()
 local f4 = assert(io.open(p4)); local reset_to = f4:read("*a"); f4:close()
-assert(reset_to == '{"x":0.500000,"y":0.820000}', reset_to)
+assert(reset_to == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', reset_to)
 
 -- The file ending mid-drag puts the panel back.
 reset()
@@ -213,10 +237,10 @@ local path = reset()
 move(at(130, 8)); down(); move(at(130 - 200, 8 - 300)); up()
 local f = assert(io.open(path, "r"), "position saved")
 local saved = f:read("*a"); f:close()
-assert(saved == string.format('{"x":%f,"y":%f}', 600 / 1600, 438 / 900), saved)
+assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000}', 600 / 1600, 438 / 900), saved)
 move(510, 404); down(); move(-500, -500); up()
 f = assert(io.open(path)); saved = f:read("*a"); f:close()
-assert(saved == string.format('{"x":%f,"y":%f}', 230 / 1600, 39.5 / 900), saved)
+assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000}', 230 / 1600, 39.5 / 900), saved)
 
 -- The saved position is loaded: the play button follows the panel.
 reset(string.format('{"x":%f,"y":%f}', 230 / 1600, 39.5 / 900))
@@ -257,7 +281,7 @@ end
 reset()
 now = 20
 move(at(24, 26)); move(10, 10); timer()
-assert(fade.timer.running and overlay.shown and area[3] == 0, "no fade")
+assert(fade.timer.running and overlay.shown and areas["iina-osc"][3] == 0 and areas["iina-osc-volume"][3] == 0, "no fade")
 now = 20.1
 fade.tick()
 -- Every element fades: none stays more than half opaque (alpha 80 hex).
@@ -307,7 +331,7 @@ end
 local old = reset('{"x":0.250000,"y":0.250000,"style":"round"}', 0)
 click(170 + 24, 185.5 + 26); assert(last() == "cycle pause", "saved position lost: " .. last())
 move(270, 195); down(); move(370, 195); up()
-assert(saved_in(old) == '{"x":0.312500,"y":0.250000}', saved_in(old))
+assert(saved_in(old) == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', saved_in(old))
 
 fresh()
 move(at(24, 24))
@@ -409,7 +433,7 @@ for _, level in ipairs({ 0, 50, 100 }) do
     props.volume = level
     move(at(130, 8))
     local backgrounds = select(2, overlay.data:gsub("\\1a&HED&", ""))
-    assert(overlay.shown and backgrounds == 1
+    assert(overlay.shown and backgrounds == 2 -- one of each volume slider
         and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 657.0 712.5 l 691.0 712.5"),
         "volume " .. level .. " background: " .. backgrounds)
     -- No other fill starts at the box's left edge: none up to the level.
@@ -544,5 +568,80 @@ assert(has("Exit fullscreen"), "tooltip gone on a press")
 move(at(4, 4))
 assert(not has("Exit fullscreen"), "tooltip after dragging off")
 up()
+
+-- The vertical slider is a box of its own: 38x172 with its centre at (0.97,
+-- 0.45), so from (1533, 319); its track is x 1540..1564, y 347..453, the mute
+-- button x 1536..1568, y 455..487.
+local p5 = fresh()
+move(at(130, 8))
+assert(has("m 1535.0 319.0"), "no vertical slider")
+assert(has("m 1540.0 399.0 l 1564.0 399.0"), "vertical level not at 50")
+move(1552, 347 + 106 / 4)
+assert(captured(), "vertical slider takes no clicks")
+down()
+assert(props.volume == 75, "vertical click: " .. tostring(props.volume))
+move(900, 453); assert(props.volume == 0, "vertical drag to the bottom: " .. tostring(props.volume))
+move(1552, 100); assert(props.volume == 100, "vertical drag past the top: " .. tostring(props.volume))
+up()
+assert(io.open(p5) == nil, "setting the volume saved a position")
+move(1552, 400); key("WHEEL_UP", { event = "press" })
+assert(last() == "add volume 2", "wheel over the vertical slider: " .. last())
+move(1552, 470); key("WHEEL_DOWN", { event = "press" })
+assert(last() == "add volume -2", "wheel over its mute button: " .. last())
+click(1552, 470); assert(last() == "cycle mute", "vertical mute: " .. last())
+assert(has("}Mute"), "no tooltip on the vertical mute button")
+-- It stays under a resting pointer.
+move(1536, 330); timer()
+assert(overlay.shown and captured(), "hidden under the pointer")
+-- A click mpv routed to it stays its own although the pointer has left it since.
+do
+    move(1536, 330)
+    local click_bar = handlers[routed().MBTN_LEFT]
+    props["mouse-pos"] = { x = 100, y = 100, hover = true }
+    click_bar({ event = "down" })
+    -- 50 to the left: the slider, centred at x 1552, goes to 1502.
+    move(50, 100); click_bar({ event = "up" })
+    local sent = #commands
+    click(at(24, 26))
+    assert(#commands == sent + 1 and last() == "cycle pause", "a click on the vertical slider dragged the panel: " .. last())
+    move(1486, 330); assert(captured(), "the vertical slider did not follow its drag")
+    -- The second press of a double-click drags no more.
+    down(); up(); down(); key("MBTN_LEFT_DBL"); move(700, 330); up()
+    move(1536, 330); assert(captured(), "the double-clicked slider was dragged on")
+    -- A click on the panel whose pointer has moved onto the slider since stays
+    -- the panel's, and the other way round, without pressing what is under it.
+    move(at(24, 26))
+    local click_panel = handlers[routed().MBTN_LEFT]
+    props["mouse-pos"] = { x = 1552, y = 470, hover = true }
+    sent = #commands
+    click_panel({ event = "down" }); click_panel({ event = "up" })
+    assert(#commands == sent, "a panel click pressed the slider: " .. last())
+    move(1536, 330)
+    local from_bar = handlers[routed().MBTN_LEFT]
+    local x, y = at(24, 26)
+    props["mouse-pos"] = { x = x, y = y, hover = true }
+    from_bar({ event = "down" }); from_bar({ event = "up" })
+    assert(#commands == sent, "a slider click pressed the panel: " .. last())
+    move(1536, 330)
+end
+-- Dragged by its background, it moves alone and is remembered; a canceled drag
+-- goes back, and a double-click resets it.
+down(); move(736, 330); up()
+assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000}', saved_in(p5))
+move(736, 330); down(); move(200, 600); up(true)
+move(at(24, 26)); click(at(24, 26)); assert(last() == "cycle pause", "the panel moved: " .. last())
+move(736, 330); assert(captured(), "a canceled drag stayed")
+down(); up(); down(); key("MBTN_LEFT_DBL"); up()
+assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', saved_in(p5))
+-- A saved place is restored.
+reset('{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000}', 0)
+move(736, 330); assert(captured(), "saved place of the vertical slider ignored")
+
+-- Where the two boxes overlap, the slider takes the click.
+reset('{"x":0.500000,"y":0.820000,"vx":0.360000,"vy":0.820000}', 0)
+move(576, 738); down(); up()
+-- The point is 48 of the track's 106 units above its bottom (y 786).
+assert(math.abs(props.volume - 100 * 48 / 106) < 0.01, "the slider did not take the click: " .. props.volume)
+assert(routed() == sections["iina-osc-volume"].keys, "the panel's section comes first")
 
 print("ok")

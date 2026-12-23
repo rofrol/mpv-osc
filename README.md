@@ -67,6 +67,9 @@ ends.
 
 - Each button says what it does while the pointer is over it.
 - Drag the panel by its background. Double-click the background to reset it.
+- A vertical volume slider of its own shows with the panel, at the right edge at
+  first. It is dragged and reset by its background in the same way, and has a
+  mute button.
 - The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the volume
   slider.
