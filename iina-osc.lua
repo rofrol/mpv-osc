@@ -461,11 +461,11 @@ local function draw_highlight(out, l)
     return hovered
 end
 
--- Says what the style button does, above it where there is room.
+-- Names the style in use, above the style button where there is room.
 local function draw_style_tip(out, l)
     local s, b = l.s, l.style
-    local label = "Switch to " .. NEXT_STYLE[opts.style] .. " style"
-    local half, height = 64 * s, 18 * s
+    local label = "Style: " .. opts.style
+    local half, height = 44 * s, 18 * s
     local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
     local top = l.panel.y0 - height - 4 * s
     if top < 0 then top = l.panel.y1 + 4 * s end
