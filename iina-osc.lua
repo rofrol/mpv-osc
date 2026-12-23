@@ -1,7 +1,7 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
--- icons: "soft"; "color", where the icon and its highlight take a colour under
--- the pointer; and "tint", where only the icon does.
+-- icons that take a colour under the pointer: "tint", and "track", the same
+-- with a lighter timeline that shows its extent.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -10,7 +10,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "soft",     -- "soft", "color" or "tint"
+    style = "tint",     -- "tint" or "track"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -19,10 +19,10 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { soft = "color", color = "tint", tint = "soft" }
+local NEXT_STYLE = { tint = "track", track = "tint" }
 if not NEXT_STYLE[opts.style] then
-    msg.warn("unknown style '" .. tostring(opts.style) .. "', using soft")
-    opts.style = "soft"
+    msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
+    opts.style = "tint"
 end
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
@@ -428,22 +428,20 @@ local function padded(b, pad)
     return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
 end
 
--- The colour each button takes under the pointer in the "color" and "tint"
--- styles, written as ASS wants it: blue, green, red.
+-- The colour each button's icon takes under the pointer, written as ASS wants
+-- it: blue, green, red.
 local HOVER_COLORS = {
     play = "76E622", mute = "FFB000", subs = "00D5FF", subs2 = "008CFF",
     audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
 }
 
--- The edge and the paints of the style button's palette under the pointer, in
--- those styles. In "color" its highlight takes the edge's colour.
+-- The edge and the paints of the style button's palette under the pointer.
 local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB000" }
-
--- The timeline's red, YouTube's: the watched part and the position line.
-local WATCHED_COLOR, LINE_COLOR = "4D4DFF", "0000FF"
+-- The timeline's position line: YouTube's red.
+local LINE_COLOR = "0000FF"
 
 local function color_of(name, hovered)
-    return opts.style ~= "soft" and name == hovered and HOVER_COLORS[name] or WHITE
+    return name == hovered and HOVER_COLORS[name] or WHITE
 end
 
 -- The button under the pointer, or the one being pressed, is highlighted.
@@ -455,10 +453,7 @@ local function draw_highlight(out, l)
     for _, name in ipairs(BUTTONS) do
         if name == hovered then
             local b = l[name]
-            -- Only "color" tints the highlight; a colour needs less
-            -- transparency than white to show.
-            local tint = opts.style == "color" and (name == "style" and EDGE_COLOR or HOVER_COLORS[name])
-            rect(out, tint or WHITE, tint and 190 or 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
+            rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
     return hovered
@@ -492,7 +487,7 @@ local function draw_panel(out, l)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         button(name, ICONS[name])
     end
-    local lit = opts.style ~= "soft" and hovered == "style"
+    local lit = hovered == "style"
     icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), ICONS.style)
     for i, paint in ipairs(ICONS.paints) do
         icon(out, lit and PAINT_COLORS[i] or WHITE, padded(l.style, 5 * s), paint)
@@ -525,10 +520,8 @@ local function draw_panel(out, l)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
     local m, press, at_seek = state.mouse, state.press
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
-    -- In "color" and "tint" the watched part turns red under the pointer.
-    local red = state.visible and at_seek and opts.style ~= "soft"
-    if red then rect(out, WATCHED_COLOR, 120, tl.x0, tl.y0, x, tl.y1) end
-    rect(out, red and LINE_COLOR or WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
+    if opts.style == "track" then rect(out, WHITE, 228, tl.x0, tl.y0, tl.x1, tl.y1, 2 * s) end
+    rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
         clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
