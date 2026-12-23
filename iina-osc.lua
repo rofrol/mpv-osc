@@ -3,7 +3,8 @@
 -- icons that take a colour under the pointer: "tint"; "track", the same with a
 -- lighter timeline that shows its extent; and "glow", "tint" whose timeline
 -- turns into "track"'s under the pointer; and "corners", "tint" that marks the
--- timeline's ends under the pointer.
+-- timeline's ends under the pointer; and "flush", "corners" with those marks at
+-- the very edge.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -12,7 +13,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "tint",     -- "tint", "track", "glow" or "corners"
+    style = "tint",     -- "tint", "track", "glow", "corners" or "flush"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -21,7 +22,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "tint" }
+local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "flush", flush = "tint" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
     opts.style = "tint"
@@ -529,15 +530,29 @@ local function draw_panel(out, l)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-    -- "corners" marks where the timeline starts and ends: a bottom corner at each.
-    if opts.style == "corners" and state.visible and at_seek then
+    -- "corners" and "flush" mark where the timeline starts and ends: a bottom
+    -- corner at each, set in from the edge in "corners". In "flush" it lies on
+    -- the edge and follows the panel's rounded corner.
+    if (opts.style == "corners" or opts.style == "flush") and state.visible and at_seek then
         local function bar(x0, y0, x1, y1)
             rect(out, WHITE, 160, math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1))
         end
-        for _, e in ipairs({ { tl.x0 + 5 * s, 1 }, { tl.x1 - 5 * s, -1 } }) do
-            local x, dx, y = e[1], e[2], tl.y1 - 4 * s
-            bar(x, y - 1.2 * s, x + dx * 6 * s, y)
-            bar(x, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s)
+        for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
+            local x, dx, y = e[1], e[2], tl.y1
+            if opts.style == "corners" then
+                x, y = x + dx * 5 * s, y - 4 * s
+                bar(x, y - 1.2 * s, x + dx * 6 * s, y)
+                bar(x, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s)
+            else
+                local r, k = 2 * s, 0.9 * s -- the panel's corner, as rounded_path draws it
+                shape(out, WHITE, 160, 0, 0, function()
+                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f "
+                        .. "b %.1f %.1f %.1f %.1f %.1f %.1f",
+                        x, y - 6 * s, x + dx * 1.2 * s, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s,
+                        x + dx * 6 * s, y - 1.2 * s, x + dx * 6 * s, y, x + dx * r, y,
+                        x + dx * k, y, x, y - k, x, y - r)
+                end)
+            end
         end
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
