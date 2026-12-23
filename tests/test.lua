@@ -181,7 +181,6 @@ assert(after == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', after
 
 -- Buttons fire on release over the same button only.
 click(at(24, 26)); assert(last() == "cycle pause", last())
-click(at(60, 26)); assert(last() == "cycle mute", last())
 local before = #commands
 move(at(24, 26)); key("MBTN_RIGHT"); assert(#commands == before, "right click acted")
 local count = #commands
@@ -199,9 +198,9 @@ assert(kept == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', kept)
 
 -- The subtitle buttons open the menu of their own track.
 reset()
-move(at(148, 26))
-click(at(148, 26)); assert(last() == "script-binding select/select-sid", last())
-click(at(184, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
+move(at(60, 26))
+click(at(60, 26)); assert(last() == "script-binding select/select-sid", last())
+click(at(96, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
 
 -- A trackpad's fractional wheel step seeks a fraction.
 reset()
@@ -222,9 +221,8 @@ reset()
 move(at(130, 8)); down(); move(at(130 - 200, 8)); observers["idle-active"]("idle-active", true)
 move(at(400, 26)); assert(captured(), "panel is back where it was")
 
--- Seek and volume sliders.
+-- The timeline.
 click(at(230, 66)); assert(last() == "seek 50 absolute-percent+exact", last())
-click(at(123, 26)); assert(props.volume == 100, props.volume)
 
 -- A drag seeks exactly too: a keyframe seek would go back to the last keyframe.
 reset()
@@ -309,8 +307,8 @@ move(at(60, 26)); assert(drawn() == bare, "another button highlighted during a p
 up()
 
 -- A slider drag that overshoots onto a button does not highlight it.
-move(at(104, 26)); down(); move(at(148, 26))
-assert(drawn() == bare, "button highlighted during a slider drag")
+move(at(104, 66)); down(); move(at(60, 26))
+assert(pressed and not overlay.data:find("\\1a&HD7&", 1, true), "button highlighted during a slider drag")
 up()
 
 -- fade_duration=0 hides at once.
@@ -340,7 +338,6 @@ click(at(24, 24)); assert(last() == "cycle pause", last())
 click(at(328, 24)); assert(last() == "playlist-prev", last())
 click(at(400, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
-click(at(94.5, 24)); assert(math.abs(props.volume - 25) < 0.01, props.volume)
 click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
 move(at(24, 24)); timer()
 assert(overlay.shown and captured(), "hidden while the pointer rests on it")
@@ -357,8 +354,8 @@ assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 assert(has("m 587.6 716.2"), "icons have rounded corners")
 -- The frames of the two subtitle icons are of one size, curved from 1.8 before
 -- their corners: the top edge (y 2 of the grid) of each ends at x 19.45. Their
--- buttons' icons start at x 707 and 743, y 713.5.
-for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
+-- buttons' icons start at x 619 and 655, y 713.5.
+for _, edge in ipairs({ { "636.8", "639.2" }, { "672.8", "675.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
@@ -379,7 +376,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 24, 60, 148, 184, 220, 256, 328, 364, 400, 436 }
+local BUTTONS_X = { 24, 60, 96, 132, 168, 328, 364, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
@@ -427,19 +424,22 @@ up()
 assert(overlay.shown and not base(), "timeline line stays after the drag")
 
 -- The volume slider has one background, the same at every level: nothing but it
--- and the opaque line in its box (x 655..693), white, alpha ED hex.
+-- and the opaque line in its track (x 1540..1564), white, alpha ED hex.
 for _, level in ipairs({ 0, 50, 100 }) do
     reset(nil, 0)
     props.volume = level
     move(at(130, 8))
     local backgrounds = select(2, overlay.data:gsub("\\1a&HED&", ""))
-    assert(overlay.shown and backgrounds == 2 -- one of each volume slider
-        and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 657.0 712.5 l 691.0 712.5"),
+    assert(overlay.shown and backgrounds == 1
+        and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 1542.0 347.0 l 1562.0 347.0"),
         "volume " .. level .. " background: " .. backgrounds)
-    -- No other fill starts at the box's left edge: none up to the level.
-    assert(not has("\\p1}m 657.0 712.5 l " .. string.format("%.1f", 653 + 38 * level / 100)) or level == 100,
-        "volume " .. level .. ": the background is filled up to the level")
 end
+-- The panel has no volume control: the wheel changes nothing over it.
+fresh()
+for x = 8, 452, 12 do
+    move(at(x, 26)); key("WHEEL_UP", { event = "press" })
+end
+assert(#commands == 0, "the panel changes the volume: " .. last())
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
 fresh()
@@ -521,47 +521,47 @@ end
 for _, name in ipairs({ "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility", "track-list" }) do
     assert(observers[name], "no redraw on " .. name)
 end
-move(at(289, 34))
+move(at(201, 34))
 local idle_pl, idle_en = label_colour("PL"), label_colour("EN")
 local function elements() return select(2, overlay.data:gsub("\n", "")) end
 local idle_elements = elements()
 assert(idle_pl == "808080" and idle_en == "808080", "language buttons not grey")
-click(at(289, 34))
+click(at(201, 34))
 assert(subs() == "3 nil 100 nil", "PL button on: " .. subs())
 observers.sid()
 assert(label_colour("PL") == "FFFFFF" and label_colour("EN") == "808080", "PL button not lit")
 assert(elements() == idle_elements, "a lit button is filled")
-click(at(289, 18))
+click(at(201, 18))
 assert(subs() == "3 4 100 0", "EN button on: " .. subs())
 observers["secondary-sid"]()
 assert(label_colour("EN") == "FFFFFF", "EN button not lit")
-click(at(289, 34))
+click(at(201, 34))
 assert(subs() == "no 4 100 0", "PL button off: " .. subs())
 observers.sid()
 assert(label_colour("PL") == idle_pl, "PL button stays lit")
 -- A track the other place holds moves over.
 props.sid, props["secondary-sid"] = 4, "no"
-click(at(289, 18))
+click(at(201, 18))
 assert(subs() == "no 4 100 0", "track not moved: " .. subs())
 fresh()
 props["track-list"] = {}
 said = nil
-move(at(289, 34))
-click(at(289, 34))
+move(at(201, 34))
+click(at(201, 34))
 assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
 
 -- A button says what it does while the pointer is over it, and only then.
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
-for x, label in pairs({ [24] = "Pause", [60] = "Mute", [148] = "Subtitles", [184] = "Second subtitles",
-        [220] = "Audio track", [256] = "Both: PL below, EN above (n)", [328] = "Previous file",
+for x, label in pairs({ [24] = "Pause", [60] = "Subtitles", [96] = "Second subtitles",
+        [132] = "Audio track", [168] = "Both: PL below, EN above (n)", [328] = "Previous file",
         [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
 move(at(4, 4))
 assert(not has("Fullscreen") and not has("Pause"), "tooltip without a button under the pointer")
 props.pause, props.mute, props.fullscreen = true, true, true
-assert(tip(24) == "Play" and tip(60) == "Unmute" and tip(436) == "Exit fullscreen", "tooltip of the state")
+assert(tip(24) == "Play" and tip(436) == "Exit fullscreen", "tooltip of the state")
 -- A press held on a button keeps its tooltip; dragged off, it has none.
 down()
 assert(has("Exit fullscreen"), "tooltip gone on a press")
@@ -589,6 +589,10 @@ assert(last() == "add volume 2", "wheel over the vertical slider: " .. last())
 move(1552, 470); key("WHEEL_DOWN", { event = "press" })
 assert(last() == "add volume -2", "wheel over its mute button: " .. last())
 click(1552, 470); assert(last() == "cycle mute", "vertical mute: " .. last())
+props.mute = true
+move(1552, 471); assert(has("}Unmute"), "vertical mute tooltip of the state")
+props.mute = false
+move(1552, 470)
 assert(has("}Mute"), "no tooltip on the vertical mute button")
 -- It stays under a resting pointer.
 move(1536, 330); timer()
@@ -647,13 +651,13 @@ assert(routed() == sections["iina-osc-volume"].keys, "the panel's section comes 
 -- The icon turns on both languages; EN stands over PL beside it.
 fresh()
 props["track-list"] = TRACKS
-move(at(256, 26))
-click(at(256, 26))
+move(at(168, 26))
+click(at(168, 26))
 assert(subs() == "3 4 100 0", "both button on: " .. subs())
-click(at(256, 26))
+click(at(168, 26))
 assert(subs() == "no no 100 0", "both button off: " .. subs())
 for y, label in pairs({ [18] = "EN subtitles at the top", [34] = "PL subtitles at the bottom" }) do
-    move(at(289, y))
+    move(at(201, y))
     assert(overlay.data:match("}([%a][^\n{}]*)$") == label, "tooltip at height " .. y)
 end
 
