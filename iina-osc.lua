@@ -40,6 +40,7 @@ local state = {
     mouse = { x = -1, y = -1, hover = false },
     -- Panel centre as a fraction of the window, so it survives resizes.
     pos = { x = 0.5, y = 0.82 },
+    chapters = false, -- chapter marks on the timeline, off until asked for
     bar = { x = 0.97, y = 0.45 }, -- the vertical slider's centre, likewise
     dragged = false, -- the last finished press moved the panel
     press = nil,  -- nil, or { kind = "drag" | "seek" | "vvolume" | "button", ... }
@@ -84,6 +85,7 @@ local function load_position()
         if type(data.vx) == "number" and type(data.vy) == "number" then
             state.bar = { x = clamp(data.vx, 0, 1), y = clamp(data.vy, 0, 1) }
         end
+        state.chapters = data.chapters == true
     else
         msg.warn("ignoring unreadable " .. path)
     end
@@ -104,7 +106,8 @@ local function save_position()
         msg.warn("cannot save the panel position: " .. tostring(err))
         return
     end
-    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y }))
+    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y,
+        chapters = state.chapters }))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
     if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
@@ -149,7 +152,7 @@ local function layout()
         -- EN over PL, as their subtitles stand on the screen, beside the icon
         -- that turns on both.
         above = box(148, 10, 26, 16), below = box(148, 26, 26, 16),
-        list = button(384), full = button(420),
+        chapters = button(348), list = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
     }
@@ -159,7 +162,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "vmute", "play", "dual", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+local BUTTONS = { "vmute", "play", "dual", "below", "above", "audio", "subs", "subs2", "chapters", "list", "full", "prev", "next" }
 -- The vertical slider is drawn over the panel, so it comes first.
 local function hit(l, x, y)
     if inside(l.bar, x, y) then
@@ -339,6 +342,9 @@ local function icon_set()
             line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
         subs2 = frame(),
+        -- A timeline with three marks.
+        chapters = join(line({ 3, 17, 21, 17 }), line({ 5.5, 6, 5.5, 12.5 }), line({ 12, 6, 12, 12.5 }),
+            line({ 18.5, 6, 18.5, 12.5 })),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         -- Corner brackets: at the corners to enter fullscreen, turned towards
@@ -511,6 +517,7 @@ local TIPS = {
     below = function() return language("below") .. " subtitles at the bottom" end,
     above = function() return language("above") .. " subtitles at the top" end,
     prev = function() return "Previous file" end,
+    chapters = function() return state.chapters and "Hide chapter marks" or "Show chapter marks" end,
     list = function() return "Playlist" end,
     next = function() return "Next file" end,
     full = function() return mp.get_property_bool("fullscreen", false) and "Exit fullscreen" or "Fullscreen" end,
@@ -571,6 +578,8 @@ local function draw_panel(out, l)
         button(name, ICONS[name])
     end
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
+    -- Grey while the chapter marks are off, as a language that does not show.
+    icon(out, state.chapters and WHITE or "808080", padded(l.chapters, 5 * s), ICONS.chapters)
     -- A language's button is white while its subtitles are shown, else grey.
     for _, name in ipairs({ "below", "above" }) do
         local b = l[name]
@@ -595,8 +604,9 @@ local function draw_panel(out, l)
     if state.visible and at_seek then
         rect(out, WHITE, 185, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
     end
-    -- Chapter marks: short lines inside the timeline, only with the pointer at it.
-    if state.visible and at_seek and duration > 0 then
+    -- Chapter marks, if turned on: short lines inside the timeline, only with the
+    -- pointer at it.
+    if state.chapters and state.visible and at_seek and duration > 0 then
         for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
             if c.time > 0 and c.time < duration then
                 local cx = tl.x0 + (tl.x1 - tl.x0) * c.time / duration
@@ -729,6 +739,10 @@ local ACTIONS = {
     subs = function() mp.commandv("script-binding", "select/select-sid") end,
     subs2 = function() mp.commandv("script-binding", "select/select-secondary-sid") end,
     list = function() mp.commandv("script-binding", "select/select-playlist") end,
+    chapters = function()
+        state.chapters = not state.chapters
+        save_position()
+    end,
     full = function() mp.commandv("cycle", "fullscreen") end,
     prev = function() mp.commandv("playlist-prev") end,
     next = function() mp.commandv("playlist-next") end,

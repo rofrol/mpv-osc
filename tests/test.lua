@@ -84,16 +84,18 @@ local function reset(saved, fade_duration)
             local vx, vy = s:match('"vx":([%d.]+),"vy":([%d.]+)')
             if x then
                 return { x = tonumber(x), y = tonumber(y), vx = tonumber(vx), vy = tonumber(vy),
-                    style = s:match('"style":"(%a+)"') }
+                    style = s:match('"style":"(%a+)"'), chapters = ({ ["true"] = true, ["false"] = false })[s:match('"chapters":(%a+)')] }
             end
             local w, h = s:match('"width":(%d+),"height":(%d+)')
             if w then return { width = tonumber(w), height = tonumber(h) } end
         end,
         format_json = function(t)
+            assert(type(t.chapters) == "boolean", "chapters saved as a " .. type(t.chapters))
             for key in pairs(t) do
-                assert(key == "x" or key == "y" or key == "vx" or key == "vy", "saved field: " .. key)
+                assert(key == "x" or key == "y" or key == "vx" or key == "vy" or key == "chapters", "saved field: " .. key)
             end
-            return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f}', t.x, t.y, t.vx, t.vy)
+            return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f,"chapters":%s}', t.x, t.y, t.vx, t.vy,
+                tostring(t.chapters))
         end,
     }
     dofile("iina-osc.lua")
@@ -177,7 +179,7 @@ assert(#commands == 0, "canceled press acted")
 local p2 = reset('{"x":0.250000,"y":0.250000}')
 move(270, 195); down(); key("MBTN_LEFT_DBL"); move(271, 195); up()
 local f2 = assert(io.open(p2)); local after = f2:read("*a"); f2:close()
-assert(after == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', after)
+assert(after == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false}', after)
 
 -- Buttons fire on release over the same button only.
 click(at(230, 26)); assert(last() == "cycle pause", last())
@@ -194,7 +196,7 @@ click(170 + 230, 185.5 + 26); assert(last() == "cycle pause", "panel is back")
 move(270, 195); down(); move(370, 195); up()
 move(370, 195); down(); key("MBTN_LEFT_DBL"); up()
 local f3 = assert(io.open(p3)); local kept = f3:read("*a"); f3:close()
-assert(kept == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', kept)
+assert(kept == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000,"chapters":false}', kept)
 
 -- The subtitle buttons open the menu of their own track.
 reset()
@@ -214,7 +216,7 @@ local p4 = reset('{"x":0.250000,"y":0.250000}')
 move(270, 195); down(); move(272, 195); up()
 move(272, 195); down(); key("MBTN_LEFT_DBL"); up()
 local f4 = assert(io.open(p4)); local reset_to = f4:read("*a"); f4:close()
-assert(reset_to == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', reset_to)
+assert(reset_to == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false}', reset_to)
 
 -- The file ending mid-drag puts the panel back.
 reset()
@@ -235,10 +237,10 @@ local path = reset()
 move(at(130, 8)); down(); move(at(130 - 200, 8 - 300)); up()
 local f = assert(io.open(path, "r"), "position saved")
 local saved = f:read("*a"); f:close()
-assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000}', 600 / 1600, 438 / 900), saved)
+assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000,"chapters":false}', 600 / 1600, 438 / 900), saved)
 move(510, 404); down(); move(-500, -500); up()
 f = assert(io.open(path)); saved = f:read("*a"); f:close()
-assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000}', 230 / 1600, 39.5 / 900), saved)
+assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000,"chapters":false}', 230 / 1600, 39.5 / 900), saved)
 
 -- The saved position is loaded: the play button follows the panel.
 reset(string.format('{"x":%f,"y":%f}', 230 / 1600, 39.5 / 900))
@@ -329,7 +331,7 @@ end
 local old = reset('{"x":0.250000,"y":0.250000,"style":"round"}', 0)
 click(170 + 230, 185.5 + 26); assert(last() == "cycle pause", "saved position lost: " .. last())
 move(270, 195); down(); move(370, 195); up()
-assert(saved_in(old) == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000}', saved_in(old))
+assert(saved_in(old) == '{"x":0.312500,"y":0.250000,"vx":0.970000,"vy":0.450000,"chapters":false}', saved_in(old))
 
 fresh()
 move(at(230, 24))
@@ -376,7 +378,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 230, 24, 60, 96, 132, 190, 270, 400, 436 }
+local BUTTONS_X = { 230, 24, 60, 96, 132, 190, 270, 364, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
@@ -448,11 +450,28 @@ for x = 8, 452, 12 do
 end
 assert(#commands == 0, "the panel changes the volume: " .. last())
 
--- Its chapter marks show only with the pointer at the timeline, inside it.
-fresh()
+-- Chapter marks are off at first: at the timeline only the hover line, the
+-- preview's background and the bottom line come on.
+local chaptered = fresh()
 props["chapter-list"] = { { time = 0 }, { time = 500 } }
 move(at(130, 8))
 local unmarked = drawn()
+move(at(100, 60))
+assert(drawn() == unmarked + 3, "marks while off: " .. drawn() - unmarked)
+-- Their button turns them on and is saved; it is grey while they are off.
+move(at(130, 8))
+-- The icon is the only grey drawing; EN and PL are texts.
+local marks_path = overlay.data:match("\\1c&H808080&\\1a&H00&\\p1}(m [^\n{]+)")
+assert(marks_path, "the button is not grey at first")
+local function grey_marks()
+    return has("\\1c&H808080&\\1a&H00&\\p1}" .. marks_path)
+end
+click(at(364, 26))
+move(at(130, 8))
+assert(not grey_marks() and has("\\1c&HFFFFFF&\\1a&H00&\\p1}" .. marks_path), "the button stays grey")
+move(at(364, 26))
+assert(saved_in(chaptered):find('"chapters":true', 1, true), "choice not saved: " .. saved_in(chaptered))
+assert(has("}Hide chapter marks"), "no tooltip of the state")
 move(at(100, 60))
 -- The mark, the hover line, the preview's background and the bottom line.
 assert(drawn() == unmarked + 4, "chapter marks: " .. drawn() - unmarked)
@@ -462,6 +481,19 @@ assert(has("m 799.2 747.5 l 800.8 747.5") and has("l 800.8 756.5"), "uosc mark n
 down(); overlay.data = ""; move(at(130, 8))
 assert(has("m 799.2 747.5 l 800.8 747.5"), "marks gone during a seek drag")
 up()
+-- The choice is loaded again, and the button turns the marks off.
+chaptered = reset('{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":true}', 0)
+props["chapter-list"] = { { time = 0 }, { time = 500 } }
+move(at(100, 60))
+assert(has("m 799.2 747.5 l 800.8 747.5"), "saved choice of the chapter marks ignored")
+assert(has("\\1c&HFFFFFF&\\1a&H00&\\p1}" .. marks_path), "the loaded choice leaves the button grey")
+move(at(130, 8)); click(at(364, 26)); move(at(100, 60))
+assert(drawn() == unmarked + 3 and not has("m 799.2 747.5 l 800.8 747.5"), "the button does not turn the marks off")
+assert(saved_in(chaptered):find('"chapters":false', 1, true), "off not saved: " .. saved_in(chaptered))
+move(at(364, 26))
+assert(has("}Show chapter marks"), "no tooltip after turning off")
+move(at(130, 8))
+assert(grey_marks(), "the button does not turn grey again")
 
 -- The panel is dragged by its background.
 local p = fresh()
@@ -562,7 +594,7 @@ fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
 for x, label in pairs({ [230] = "Pause", [24] = "Subtitles", [60] = "Second subtitles",
         [96] = "Audio track", [132] = "Both: PL below, EN above (n)", [190] = "Previous file",
-        [270] = "Next file", [400] = "Playlist", [436] = "Fullscreen" }) do
+        [270] = "Next file", [364] = "Show chapter marks", [400] = "Playlist", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
 move(at(4, 4))
@@ -638,14 +670,14 @@ end
 -- Dragged by its background, it moves alone and is remembered; a canceled drag
 -- goes back, and a double-click resets it.
 down(); move(736, 330); up()
-assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000}', saved_in(p5))
+assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000,"chapters":false}', saved_in(p5))
 move(736, 330); down(); move(200, 600); up(true)
 move(at(230, 26)); click(at(230, 26)); assert(last() == "cycle pause", "the panel moved: " .. last())
 move(736, 330); assert(captured(), "a canceled drag stayed")
 down(); up(); down(); key("MBTN_LEFT_DBL"); up()
-assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000}', saved_in(p5))
+assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false}', saved_in(p5))
 -- A saved place is restored.
-reset('{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000}', 0)
+reset('{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000,"chapters":false}', 0)
 move(736, 330); assert(captured(), "saved place of the vertical slider ignored")
 
 -- Where the two boxes overlap, the slider takes the click.
