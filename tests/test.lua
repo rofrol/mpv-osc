@@ -321,15 +321,26 @@ move(at(24, 24))
 assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
 assert(has("m 587.6 716.2"), "icons have rounded corners")
--- The fullscreen icon's lines reach (22,2) of the grid, pointed. The frames are
--- as large, curved from 1.8 before their corners: the top edge (y 2) of each ends
--- at x 19.45. Their buttons' icons start at x 707 and 743, the fullscreen one's
--- at 995, all at y 713.5.
-assert(has("1015.2 715.3"), "the fullscreen icon moved")
-for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
+-- The frames of the two subtitle icons and of the fullscreen one are of one
+-- size, curved from 1.8 before their corners: the top edge (y 2 of the grid) of
+-- each ends at x 19.45. Their buttons' icons start at x 707, 743 and 995, all at
+-- y 713.5.
+for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" }, { "1012.8", "1015.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
+-- The fullscreen icon shows the state: the arrows' tips are near its corners
+-- (the point of (6.25,6.25)) outside fullscreen, and near its middle (the point
+-- of (11.55,11.55)) in it. It changes with the property, without the pointer.
+local function outwards() return has("1000.7 719.2") and not has("1005.6 724.1") end
+local function inwards() return has("1005.6 724.1") and not has("1000.7 719.2") end
+assert(outwards(), "arrows do not point outwards")
+props.fullscreen = true
+observers.fullscreen("fullscreen", true)
+assert(overlay.shown and inwards(), "arrows do not point inwards in fullscreen")
+props.fullscreen = false
+observers.fullscreen("fullscreen", false)
+assert(outwards(), "arrows stay inwards")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
