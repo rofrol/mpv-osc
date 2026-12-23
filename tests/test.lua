@@ -318,6 +318,27 @@ assert(not captured(), "captured away from the panel")
 timer()
 assert(not overlay.shown, "uosc panel does not hide")
 
+-- The square look: the same panel with no rounded corner anywhere, and icons
+-- with sharp corners. A rounded one starts its paths off the corner.
+reset(nil, 0, "square")
+move(at(24, 24))
+assert(has("m 570.0 698.5 l"), "square panel corners are rounded")
+-- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
+assert(has("m 588.2 717.0"), "square icons have rounded corners")
+-- A frame's corner is pointed: width 2 around the icon's (2,4)-(22,20) reaches
+-- (23,3), here in the second subtitle button (779..801 by 713.5..735.5).
+assert(has("800.1 716.2"), "square frame corner is not pointed")
+click(at(24, 24)); assert(last() == "cycle pause", last())
+move(at(144, 26)); assert(has("Switch to IINA style"), "square tip")
+assert(not overlay.data:find("nan", 1, true), "broken path")
+
+reset('{"x":0.500000,"y":0.820000,"style":"square"}', 0)
+move(at(24, 24)); assert(has("m 570.0 698.5 l"), "saved square style not loaded")
+
+uosc()
+move(at(24, 24))
+assert(not has("m 570.0 698.5 l") and not has("m 588.2 717.0"), "uosc lost its round corners")
+
 -- Its chapter marks show only with the pointer at the timeline, inside it.
 uosc()
 props["chapter-list"] = { { time = 0 }, { time = 500 } }
@@ -341,7 +362,10 @@ assert(has("Switch to uosc style"), "no tip on the IINA button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"uosc"', 1, true), "uosc not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("-15:00") and has("Switch to IINA style"), "not switched to uosc")
+assert(has("-15:00") and has("Switch to square style") and not has("m 570.0 698.5 l"), "not switched to uosc")
+click(at(144, 26))
+assert(saved_in(p):find('"style":"square"', 1, true), "square not saved")
+assert(has("m 570.0 698.5 l") and has("Switch to IINA style"), "not switched to square")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"iina"', 1, true), "iina not saved")
 move(at(232, 26))
@@ -351,7 +375,7 @@ assert(has("16:40") and not has("Switch to"), "not switched back")
 for _, corner in ipairs({ { 133, 15 }, { 155, 15 }, { 133, 37 }, { 155, 37 } }) do
     reset(nil, 0)
     move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Switch to IINA style"), "button moved away: " .. corner[1] .. "," .. corner[2])
+    assert(has("Switch to square style"), "button moved away: " .. corner[1] .. "," .. corner[2])
 end
 
 reset('{"x":0.500000,"y":0.820000,"style":"uosc"}', 0)
@@ -374,7 +398,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"uosc"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"uosc"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
