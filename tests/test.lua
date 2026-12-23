@@ -403,24 +403,22 @@ for _, style in ipairs({ "tint", "track", "glow", "corners" }) do
     up()
 end
 
--- "corners" marks the timeline's ends, two thin bars in each corner (alpha A0),
+-- "corners" marks the timeline's ends, two thin bars in each bottom corner (alpha A0),
 -- only with the pointer at the timeline or during a seek drag.
 local function bars() return select(2, overlay.data:gsub("\\1a&HA0&", "")) end
 for _, style in ipairs({ "corners", "tint", "track", "glow" }) do
     reset(nil, 0, style)
-    local marks = style == "corners" and 8 or 0
+    local marks = style == "corners" and 4 or 0
     move(at(130, 8))
     assert(overlay.shown and bars() == 0, style .. ": corners without the pointer")
     move(at(230, 66))
     assert(bars() == marks, style .. ": corners " .. bars())
-    -- In each corner a flat bar 6 long and, clear of it, an upright one, 5 and
+    -- In each bottom corner a flat bar 6 long and, clear of it, an upright one, 5 and
     -- 4 units in from the timeline (570..1030 by 741.5..777.5).
     if style == "corners" then
-        -- Each bar as { left, top, right, bottom }: all four corners, in order.
+        -- Each bar as { left, top, right, bottom }.
         for _, r in ipairs({
-            { 575, 745.5, 581, 746.7 }, { 575, 746.7, 576.2, 751.5 },
             { 575, 772.3, 581, 773.5 }, { 575, 767.5, 576.2, 772.3 },
-            { 1019, 745.5, 1025, 746.7 }, { 1023.8, 746.7, 1025, 751.5 },
             { 1019, 772.3, 1025, 773.5 }, { 1023.8, 767.5, 1025, 772.3 } }) do
             -- The start of a square-cornered path, to the opposite corner.
             local top = string.format("%.1f %.1f", r[3], r[2])
@@ -433,6 +431,21 @@ for _, style in ipairs({ "corners", "tint", "track", "glow" }) do
     assert(pressed and bars() == marks, style .. ": corners during a seek drag " .. bars())
     up()
     assert(overlay.shown and bars() == 0, style .. ": corners stay after the drag")
+end
+
+-- The volume slider has one background, the same at every level: nothing but it
+-- and the opaque line in its box (x 655..693), white, alpha ED hex.
+for _, level in ipairs({ 0, 50, 100 }) do
+    reset(nil, 0)
+    props.volume = level
+    move(at(130, 8))
+    local backgrounds = select(2, overlay.data:gsub("\\1a&HED&", ""))
+    assert(overlay.shown and backgrounds == 1
+        and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 657.0 712.5 l 691.0 712.5"),
+        "volume " .. level .. " background: " .. backgrounds)
+    -- No other fill starts at the box's left edge: none up to the level.
+    assert(not has("\\p1}m 657.0 712.5 l " .. string.format("%.1f", 653 + 38 * level / 100)) or level == 100,
+        "volume " .. level .. ": the background is filled up to the level")
 end
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
