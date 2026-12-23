@@ -150,7 +150,7 @@ local function layout()
             w = w, h = h, s = s,
             panel = box(0, 0, PANEL_W, PANEL_H),
             play = button(8), mute = button(44), volume = box(78, 14, 48, 24),
-            style = style,
+            style = button(128),
             subs = button(168), subs2 = button(204), audio = button(240),
             prev = button(312), list = button(348), next = button(384), full = button(420),
             timeline = timeline, seek = timeline,
@@ -601,7 +601,7 @@ local function draw_uosc(out, l)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         icon(out, WHITE, padded(l[name], 5 * s), icons()[name])
     end
-    icon(out, WHITE, padded(l.style, s), icons().style)
+    icon(out, WHITE, padded(l.style, 5 * s), icons().style)
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
