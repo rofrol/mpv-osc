@@ -343,13 +343,14 @@ uosc()
 move(at(24, 24))
 assert(not has("m 570.0 698.5 l") and not has("m 587.6 716.2"), "uosc lost its round corners")
 
--- The soft look: corners half as round as uosc's.
+-- The soft look: corners half as round as uosc's, and the square icons.
 reset(nil, 0, "soft")
 move(at(24, 24))
 assert(has("m 572.0 698.5 l"), "soft panel corners are not half as round")
 move(at(144, 26)); assert(has("Switch to square style"), "soft tip")
 assert(not overlay.data:find("nan", 1, true), "broken path")
-local soft = overlay.data
+move(at(24, 24))
+assert(has("m 587.6 716.2") and has("800.1 716.2"), "soft icons are not the square ones")
 
 reset('{"x":0.500000,"y":0.820000,"style":"soft"}', 0)
 move(at(24, 24)); assert(has("m 572.0 698.5 l"), "saved soft style not loaded")
@@ -357,10 +358,7 @@ move(at(24, 24)); assert(has("m 572.0 698.5 l"), "saved soft style not loaded")
 uosc()
 move(at(24, 24))
 assert(has("m 574.0 698.5 l"), "uosc panel corners changed")
--- The first subtitle frame starts at its left corner: 4 units round in uosc,
--- 2 in soft (icon grid, box at 738+5, 708.5+5).
-assert(has("m 745.7 721.0 l") and not has("m 745.7 719.1 l"), "uosc frame corner changed")
-assert(soft:find("m 745.7 719.1 l", 1, true), "soft frame corner is not half as round")
+assert(not has("m 587.6 716.2") and not has("800.1 716.2"), "uosc got the square icons")
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
 uosc()
