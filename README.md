@@ -1,8 +1,8 @@
 # mpv-osc
 
-An on-screen controller for mpv, with
-[thumbfast](https://github.com/po5/thumbfast) thumbnails, in two styles: a
-draggable, IINA-like panel (the default) and one modelled on the look of
+A draggable on-screen controller for mpv, with
+[thumbfast](https://github.com/po5/thumbfast) thumbnails, in two looks:
+IINA-like (the default) and one after
 [uosc](https://github.com/tomasklaen/uosc). Tested with mpv 0.42
 on macOS. On Windows the panel position is not saved reliably.
 
@@ -58,28 +58,24 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 ## Styles
 
-The button with a small window icon switches between the two styles; the choice
-is remembered and wins over the `style` option. Without a choice, the option
-(`style=uosc` in the options, or `--script-opts=iina-osc-style=uosc`) sets the
-style. The second style is a full-width timeline with the buttons above it, a vertical volume
-slider at the right edge, and the title at the top in fullscreen or without a
-window border. Each part shows as the pointer comes near it. A windowed player
-keeps a thin progress line while the timeline is hidden. It is not uosc: there
-are no menus or window buttons, and `hide_timeout` and `bg_alpha` (except for
-the preview) do not apply.
+The palette button switches between the two looks; the choice is remembered and
+wins over the `style` option. Without a choice, `style=uosc` in the options, or
+`--script-opts=iina-osc-style=uosc`, picks the uosc one. Both are the same
+floating panel with the same behaviour. The uosc one has flat corners, a tall
+timeline with a thin position line, chapter diamonds, and previous and next
+buttons in place of the 10 s arrows. It borrows only the look of uosc.
 
 ## Use
 
-In the IINA style (in the uosc style the slider, timeline and wheel work the
-same, and the arrows go to the previous or next playlist item):
-
 - Drag the panel by its background. Double-click the background to reset it.
-- The rewind and forward arrows seek 10 s; right-click goes to the previous or
-  next playlist item.
-- The chapter marks show while the pointer is at the timeline.
+- In the IINA look the rewind and forward arrows seek 10 s; right-click goes to
+  the previous or next playlist item.
+- The chapter marks show while the pointer is at the timeline; the uosc look
+  always shows them.
 - The mouse wheel seeks over the timeline and changes volume over the volume
   slider.
-- Click the right-hand time to switch between duration and remaining time.
+- In the IINA look, click the right-hand time to switch between duration and
+  remaining time; the uosc look shows the remaining time.
 - The right-hand buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
 

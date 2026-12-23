@@ -1,7 +1,7 @@
 -- Run from the repository root: luajit tests/test.lua
 -- Drives iina-osc.lua against a fake `mp` through mouse events only.
 
-local commands, props, observers, handlers, messages, keys, areas, timer
+local commands, props, observers, handlers, messages, keys, area, timer
 local now = 0
 local fade
 local overlay
@@ -25,7 +25,6 @@ local function reset(saved, fade_duration, style)
     function mp.get_property_number(n, d) return props[n] or d end
     function mp.get_property_bool(n, d) if props[n] == nil then return d end return props[n] end
     function mp.get_property_native(n) return props[n] end
-    function mp.get_property(n) return props[n] end
     function mp.set_property_number(n, v) props[n] = v end
     function mp.set_property_bool(n, v) props[n] = v end
     function mp.set_property(n, v) props[n] = v end
@@ -38,8 +37,7 @@ local function reset(saved, fade_duration, style)
         handlers[name] = f
     end
     function mp.get_script_name() return "iina_osc" end
-    areas = {}
-    function mp.set_mouse_area(x0, y0, x1, y1, section) areas[section] = { x0, y0, x1, y1 } end
+    function mp.set_mouse_area(x0, y0, x1, y1) area = { x0, y0, x1, y1 } end
     function mp.add_timeout(_, f)
         timer = f
         return { kill = function() end, resume = function() end }
@@ -93,10 +91,7 @@ end
 -- Like mpv: a key reaches the section only inside its mouse area.
 local function captured()
     local m = props["mouse-pos"]
-    for _, a in pairs(areas) do
-        if a[3] > a[1] and m.x >= a[1] and m.x <= a[3] and m.y >= a[2] and m.y <= a[4] then return true end
-    end
-    return false
+    return area[3] > area[1] and m.x >= area[1] and m.x <= area[3] and m.y >= area[2] and m.y <= area[4]
 end
 local pressed
 local function down()
@@ -121,7 +116,7 @@ assert(overlay.shown, "stays while the pointer rests on it")
 move(10, 10); timer()
 assert(not overlay.shown)
 move(at(230, 26)); move(10, 10); timer()
-assert(areas["iina-osc"][3] == 0, "hidden panel captures nothing")
+assert(area[3] == 0, "hidden panel captures nothing")
 
 -- mpv reports the pointer gone while the window switches to or from
 -- fullscreen: the panel stays. Outside a switch it hides.
@@ -258,7 +253,7 @@ end
 reset()
 now = 20
 move(at(232, 26)); move(10, 10); timer()
-assert(fade.timer.running and overlay.shown and areas["iina-osc"][3] == 0, "no fade")
+assert(fade.timer.running and overlay.shown and area[3] == 0, "no fade")
 now = 20.1
 fade.tick()
 -- Every element fades: none stays more than half opaque (alpha 80 hex).
@@ -295,154 +290,87 @@ reset(nil, 0)
 move(at(232, 26)); move(10, 10); timer()
 assert(not overlay.shown and not fade.timer.running)
 
--- An unknown style is the IINA one.
-reset(nil, 0, "other")
-move(at(232, 26)); click(at(232, 26)); assert(last() == "cycle pause", last())
-
--- uosc style in the 1600x900 window: the timeline is y 860..900, the buttons
--- are y 820..852, the volume slider is x 1552..1592, y 330..530.
-local function uosc(fade_duration) return reset(nil, fade_duration or 0, "uosc") end
+-- The uosc look is the same floating panel, so `at` holds for it too.
+local function uosc(saved) return reset(saved, 0, "uosc") end
 local function has(str) return overlay.data:find(str, 1, true) ~= nil end
-
--- Elements show by the pointer's distance; away from them a windowed player
--- keeps only the progress line, and a fullscreen one nothing.
-uosc()
-move(800, 300)
-assert(overlay.shown and not has("01:40") and drawn() == 2, "progress line only")
-assert(not captured(), "hidden elements capture nothing")
-move(800, 880)
-assert(has("01:40") and has("-15:00") and captured(), "timeline near the pointer")
-timer()
-assert(has("01:40"), "uosc hid by time")
-move(800, 740)
-assert(has("01:40") and not has("\\1c&HFFFFFF&\\1a&H00&}01:40"), "not partly faded")
-props.fullscreen = true
-move(800, 300)
-assert(overlay.shown and drawn() == 0, "progress line in fullscreen")
-
--- A click anywhere on the timeline seeks there.
-uosc()
-click(400, 880); assert(last() == "seek 25 absolute-percent+exact", last())
-click(1560, 880); assert(last() == "seek 97.5 absolute-percent+exact", last())
-
--- The buttons; the gap between them stays the video's.
-local p5 = uosc()
-click(24, 836); assert(last() == "cycle pause", last())
-click(1432, 836); assert(last() == "playlist-prev", last())
-click(1500, 836); assert(last() == "playlist-next", last())
-click(1576, 836); assert(last() == "cycle fullscreen", last())
-move(800, 836); assert(not captured(), "gap between the buttons captured")
-assert(not io.open(p5), "uosc saved a position")
-
--- The volume slider is vertical.
-uosc()
-click(1572, 330); assert(props.volume == 100, props.volume)
-click(1572, 480); assert(props.volume == 25, props.volume)
-click(1572, 550); assert(last() == "cycle mute", last())
-
--- The title and playlist position show at the top without a window border.
-uosc()
-props["media-title"], props["playlist-count"], props["playlist-pos-1"] = "Some film", 3, 2
-move(400, 10); assert(not has("Some film"), "title under a window border")
-props.border = false
-move(401, 10); assert(has("Some film") and has("2/3"))
-
--- Leaving the window fades what was shown.
-uosc(0.2)
-now = 40
-move(800, 880); leave()
-now = 40.1
-fade.tick()
-assert(has("01:40") and not captured(), "no fade out")
-now = 40.3
-fade.tick()
-assert(not has("01:40") and drawn() == 2, "fade never ends")
-
--- The progress line goes when the stream no longer has a length.
-uosc()
-move(800, 300); leave()
-assert(overlay.shown and drawn() == 2, "no progress line after leaving")
-props.duration = nil
-observers.duration("duration", nil)
-assert(not overlay.shown, "stale progress line")
-
--- Leaving the window during a fullscreen switch hides uosc at once.
-uosc()
-now = 50
-move(800, 880)
-assert(has("01:40") and captured(), "not shown before the switch")
-observers.fullscreen("fullscreen", false)
-leave()
-assert(not has("01:40"), "kept after leaving during a switch")
-
--- A drag released outside the window leaves nothing shown.
-uosc()
-move(800, 880); down()
-assert(has("01:40"), "not shown while dragging")
-leave(); up()
-assert(not has("01:40") and drawn() == 2, "shown after a release outside")
-
--- A thumbnail taller than the room above the controls stays on screen.
-uosc()
-messages["thumbfast-info"]('{"width":200,"height":900}')
-move(800, 880)
-assert(commands[#commands][3] == "thumb" and commands[#commands][6] >= 0, "thumbnail above the window")
-
--- The button switches the style, which is saved and wins over the option.
 local function saved_in(path)
-    local f = assert(io.open(path), "style not saved")
+    local f = assert(io.open(path), "state not saved")
     local data = f:read("*a"); f:close()
     return data
 end
-local p6 = reset(nil, 0)
+
+reset(nil, 0, "other")
+move(at(232, 26)); click(at(232, 26)); assert(last() == "cycle pause" and has("16:40"), "unknown style")
+
+uosc()
+move(at(24, 24))
+assert(has("01:40") and has("-15:00") and captured(), "uosc panel not shown")
+click(at(24, 24)); assert(last() == "cycle pause", last())
+click(at(328, 24)); assert(last() == "playlist-prev", last())
+click(at(400, 24)); assert(last() == "playlist-next", last())
+click(at(436, 24)); assert(last() == "cycle fullscreen", last())
+click(at(101, 24)); assert(math.abs(props.volume - 50) < 0.01, props.volume)
+click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
+move(at(24, 24)); timer()
+assert(overlay.shown and captured(), "hidden while the pointer rests on it")
+move(10, 10)
+assert(not captured(), "captured away from the panel")
+timer()
+assert(not overlay.shown, "uosc panel does not hide")
+
+-- It is dragged by its background, like the IINA one.
+local p = uosc()
+move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
+assert(saved_in(p):find('"x":0.437500', 1, true), saved_in(p))
+
+-- The style button says what it does, switches, and the choice is saved.
+p = reset(nil, 0)
+move(at(144, 26))
+assert(has("Switch to uosc style"), "no tip on the IINA button")
 click(at(144, 26))
-assert(saved_in(p6):find('"style":"uosc"', 1, true), "uosc not saved")
-move(800, 880)
-assert(has("-15:00"), "not switched to uosc")
-click(1534, 836)
-assert(saved_in(p6):find('"style":"iina"', 1, true), "iina not saved")
-move(1576, 836)
-assert(not captured(), "uosc areas left after the switch")
+assert(saved_in(p):find('"style":"uosc"', 1, true), "uosc not saved")
+-- The pointer has not moved: the button is still under it.
+assert(has("-15:00") and has("Switch to IINA style"), "not switched to uosc")
+click(at(144, 26))
+assert(saved_in(p):find('"style":"iina"', 1, true), "iina not saved")
 move(at(232, 26))
-click(at(232, 26)); assert(last() == "cycle pause" and has("16:40"), "not switched back to iina")
+assert(has("16:40") and not has("Switch to"), "not switched back")
+
+-- Every corner of the button switches and stays on the button.
+for _, corner in ipairs({ { 133, 15 }, { 155, 15 }, { 133, 37 }, { 155, 37 } }) do
+    reset(nil, 0)
+    move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
+    assert(has("Switch to IINA style"), "button moved away: " .. corner[1] .. "," .. corner[2])
+end
 
 reset('{"x":0.500000,"y":0.820000,"style":"uosc"}', 0)
-move(800, 880); assert(has("-15:00"), "saved style not loaded")
+move(at(24, 24)); assert(has("-15:00"), "saved style not loaded")
 reset('{"x":0.500000,"y":0.820000,"style":"iina"}', 0, "uosc")
 move(at(232, 26)); assert(has("16:40") and not has("-15:00"), "option won over the saved style")
 
--- Moving the panel does not pin the option's style.
-local p7 = reset(nil, 0)
+-- A save writes only what changed: another player's other field stays.
+p = reset(nil, 0)
 move(at(130, 8)); down(); move(at(30, 8)); up()
-local moved = saved_in(p7)
-assert(moved:find('"x":', 1, true) and not moved:find("style", 1, true), "style saved without a choice")
-
--- A player without its own choice keeps the one another player saved.
-local p8 = reset(nil, 0)
-local other = assert(io.open(p8, "w"))
-other:write('{"x":0.500000,"y":0.820000,"style":"uosc"}')
-other:close()
+assert(saved_in(p):find('"x":', 1, true) and not saved_in(p):find("style", 1, true),
+    "style saved without a choice")
+local function other_player(path, data)
+    local f = assert(io.open(path, "w")); f:write(data); f:close()
+end
+p = reset(nil, 0)
+other_player(p, '{"x":0.500000,"y":0.820000,"style":"uosc"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
-local kept_style = saved_in(p8)
-assert(kept_style:find('"x":0.437500', 1, true) and kept_style:find('"style":"uosc"', 1, true), kept_style)
-
+local kept = saved_in(p)
+assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"uosc"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
-local p9 = reset(nil, 0)
-click(at(144, 26)); move(800, 880); click(1534, 836)
-other = assert(io.open(p9, "w"))
-other:write('{"x":0.500000,"y":0.820000,"style":"uosc"}')
-other:close()
+p = reset(nil, 0)
+click(at(144, 26)); click(at(144, 26))
+other_player(p, '{"x":0.500000,"y":0.820000,"style":"uosc"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
-local later = saved_in(p9)
-assert(later:find('"x":0.437500', 1, true) and later:find('"style":"uosc"', 1, true), later)
-
--- The button keeps the position another player saved.
-local p10 = reset(nil, 0)
-other = assert(io.open(p10, "w"))
-other:write('{"x":0.250000,"y":0.250000}')
-other:close()
+kept = saved_in(p)
+assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"uosc"', 1, true), "an earlier choice won: " .. kept)
+p = reset(nil, 0)
+other_player(p, '{"x":0.250000,"y":0.250000}')
 click(at(144, 26))
-local placed = saved_in(p10)
-assert(placed == '{"x":0.250000,"y":0.250000,"style":"uosc"}', placed)
+assert(saved_in(p) == '{"x":0.250000,"y":0.250000,"style":"uosc"}', saved_in(p))
 
 print("ok")
