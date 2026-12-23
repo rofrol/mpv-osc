@@ -293,7 +293,7 @@ assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
 move(at(144, 26)); assert(has("Style: tint"), "an unknown style did not fall back to tint")
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color" }) do
-    for option, tip in pairs({ tint = "Style: tint", track = "Style: track" }) do
+    for option, tip in pairs({ tint = "Style: tint", track = "Style: track", glow = "Style: glow" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -336,7 +336,7 @@ local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 184, "00D5FF" }, { 220, "
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
 local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
-for _, style in ipairs({ "tint", "track" }) do
+for _, style in ipairs({ "tint", "track", "glow" }) do
     reset(nil, 0, style)
     -- The position line is red also without the pointer; "full" shares its red
     -- with a palette paint only.
@@ -376,17 +376,27 @@ for _, style in ipairs({ "tint", "track" }) do
     move(at(130, 8)); assert(overlay.shown and colored("76E622") == 0, "colour stays after the press left")
     up()
 
-    -- The timeline is never filled with red; only "track" has a lighter one,
-    -- from end to end (y 741.5, 2 units round: 570..1030).
-    local function lighter() return shaped("FFFFFF", "E4") and has("m 572.0 741.5 l 1028.0 741.5") end
+    -- The timeline is never filled with red. "track" has a lighter white one,
+    -- from end to end (y 741.5, 2 units round: 570..1030), alpha EE hex;
+    -- "glow" has it only with the pointer at the timeline.
+    local function background()
+        return overlay.data:match("\\1c&HFFFFFF&\\1a&H(%x%x)&\\p1}m 572%.0 741%.5 l 1028%.0 741%.5") or "none"
+    end
     for _, point in ipairs({ { 130, 8 }, { 230, 66 } }) do
         move(at(point[1], point[2]))
-        assert(lighter() == (style == "track"), style .. ": timeline background")
+        local expected = (style == "track" or style == "glow" and point[2] == 66) and "EE" or "none"
+        assert(background() == expected, style .. ": timeline background " .. background())
         assert(colored("4D4DFF") == 0 and colored("0000FF") == 1, style .. ": red on the timeline")
         assert(shaped("0000FF", "00"), style .. ": the position line is not opaque")
     end
-    -- A seek drag that leaves the timeline fills nothing with red either.
-    move(at(230, 66)); down(); move(at(130, 8))
+    -- A seek drag that leaves the timeline fills nothing with red either, and
+    -- "glow" keeps its background.
+    move(at(230, 66))
+    local sent = #commands
+    down(); move(at(130, 8))
+    assert(pressed and #commands > sent and commands[#commands][1] == "seek", style .. ": no seek drag")
+    assert(background() == (style == "tint" and "none" or "EE"),
+        style .. ": timeline during a seek drag " .. background())
     assert(overlay.shown and colored("4D4DFF") == 0 and colored("0000FF") == 1 and shaped("0000FF", "00"),
         style .. ": red during a seek drag")
     up()
@@ -421,6 +431,9 @@ assert(saved_in(p):find('"style":"track"', 1, true), "track not saved")
 -- The pointer has not moved: the button is still under it.
 assert(has("Style: track") and has("m 572.0 741.5 l 1028.0 741.5"), "not switched to track")
 click(at(144, 26))
+assert(has("Style: glow") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to glow")
+assert(saved_in(p):find('"style":"glow"', 1, true), "glow not saved")
+click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
 assert(has("Style: tint") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to tint")
 move(at(24, 26))
@@ -453,7 +466,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"track"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"track"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
