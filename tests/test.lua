@@ -368,7 +368,7 @@ end
 local function red() return has("\\1c&H0000FF&\\1a&H00&") end
 -- The shapes and texts in a colour that is not one of the panel's greys.
 local function coloured()
-    return count("\\1c&H") - count("\\1c&HFFFFFF&") - count("\\1c&H1E1A1A&") - count("\\1c&HA0A0A0&")
+    return count("\\1c&H") - count("\\1c&HFFFFFF&") - count("\\1c&H1E1A1A&") - count("\\1c&HA0A0A0&") - count("\\1c&H808080&")
 end
 fresh()
 -- The position line is red also without the pointer, and it is all the colour.
@@ -487,7 +487,8 @@ props.sid = 5
 handlers["dual-subs"]()
 assert(subs() == "5 nil nil nil" and said == "No subtitles in pl,pol or en,eng", "no language: " .. subs())
 
--- Each language has a button of its own, filled while its subtitles show.
+-- Each language has a button of its own, white while its subtitles show, else
+-- grey, and never filled.
 fresh()
 props["track-list"] = TRACKS
 local function label_colour(label)
@@ -500,20 +501,20 @@ move(at(256, 26))
 local idle_pl, idle_en = label_colour("PL"), label_colour("EN")
 local function elements() return select(2, overlay.data:gsub("\n", "")) end
 local idle_elements = elements()
-assert(idle_pl and idle_pl == idle_en, "language buttons missing")
+assert(idle_pl == "808080" and idle_en == "808080", "language buttons not grey")
 click(at(256, 26))
 assert(subs() == "3 nil 100 nil", "PL button on: " .. subs())
 observers.sid()
-assert(label_colour("PL") and label_colour("PL") ~= idle_pl and label_colour("EN") == idle_en, "PL button not pressed")
-assert(elements() == idle_elements + 1, "pressed button has no fill")
+assert(label_colour("PL") == "FFFFFF" and label_colour("EN") == "808080", "PL button not lit")
+assert(elements() == idle_elements, "a lit button is filled")
 click(at(292, 26))
 assert(subs() == "3 4 100 0", "EN button on: " .. subs())
 observers["secondary-sid"]()
-assert(label_colour("EN") and label_colour("EN") ~= idle_en, "EN button not pressed")
+assert(label_colour("EN") == "FFFFFF", "EN button not lit")
 click(at(256, 26))
 assert(subs() == "no 4 100 0", "PL button off: " .. subs())
 observers.sid()
-assert(label_colour("PL") == idle_pl, "PL button stays pressed")
+assert(label_colour("PL") == idle_pl, "PL button stays lit")
 -- A track the other place holds moves over.
 props.sid, props["secondary-sid"] = 4, "no"
 click(at(292, 26))
