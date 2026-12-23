@@ -904,7 +904,7 @@ local function cue(pl, en)
 end
 local function rows()
     local out = {}
-    local body = sub_overlay.data:match("\n%b{}([^\n]*)$")
+    local body = sub_overlay.data:match("^%b{}([^\n]*)$")
     for row in (body .. "\\N"):gmatch("(.-)\\N") do
         local size, str = row:match("^{\\fs([%d.]+)[^}]*}(.*)$")
         out[#out + 1] = (tonumber(size) > 35 and "BIG " or "small ") .. str
@@ -927,12 +927,41 @@ cue("Ala ma kota\nZosia ma psa", "Alice has a cat\nSophie has a dog")
 assert(sub_overlay.shown and rows() == "small Ala ma kota | BIG Alice has a cat | small Zosia ma psa | BIG Sophie has a dog",
     "rows: " .. rows())
 assert(tone("Alice") == "FFFFFF" and tone("Ala") == "B4B4B4", "PL is not dimmer than EN: " .. tostring(tone("Ala")))
--- 34 of 720 in a window 900 high is 42.5, as mpv's own; PL is 0.7 of it.
-assert(sub_overlay.data:find("\\fs42.5\\1c&HFFFFFF&}Alice", 1, true) and sub_overlay.data:find("\\fs29.", 1, true),
+-- 34 of 720 in a window 900 high is 42.5, as mpv's own; PL is 0.62 of it.
+assert(sub_overlay.data:find("\\fs42.5\\1a&H00&\\1c&HFFFFFF&}Alice", 1, true) and sub_overlay.data:find("\\fs26.", 1, true),
     "sizes: " .. sub_overlay.data)
--- The box holds the text with a margin, its bottom at 0.96 of the window.
+-- It looks as mpv's subtitles: nothing drawn behind the text, their colour and
+-- outline, three quarters as opaque. mpv's "#AARRGGBB" is ASS's "BBGGRR", its
+-- alpha turned round.
+assert(not sub_overlay.data:find("\\p1", 1, true), "something drawn behind the subtitles")
+assert(sub_overlay.data:find("\\bord3.8\\shad0\\3c&H000000&\\3a&H40&", 1, true), "outline: " .. sub_overlay.data)
+props["sub-color"], props["sub-outline-color"], props["sub-outline-size"] = "#CC102030", "#B2405060", 2
+observers["sub-color"]()
+assert(tone("Alice") == "302010" and sub_overlay.data:find("\\1a&H33&", 1, true), "colour not mpv's: " .. sub_overlay.data)
+assert(sub_overlay.data:find("\\bord2.5\\shad0\\3c&H605040&\\3a&H7A&", 1, true), "outline not mpv's: " .. sub_overlay.data)
+assert(sub_overlay.data:find("\\1a&H33&\\1c&HB4B4B4&}Ala", 1, true), "PL not grey, as see-through as EN")
+props["sub-color"], props["sub-outline-color"], props["sub-outline-size"] = nil, nil, nil
+observers["sub-color"]()
+-- Each setting is followed by itself: the outline's colour and size, the margin
+-- (22 of 720 is 27.5 here) and the position.
+props["sub-outline-color"] = "#FF112233"
+observers["sub-outline-color"]()
+assert(sub_overlay.data:find("\\3c&H332211&", 1, true), "outline colour not followed")
+props["sub-outline-size"] = 4
+observers["sub-outline-size"]()
+assert(sub_overlay.data:find("\\bord5.0", 1, true), "outline size not followed")
+props["sub-margin-y"] = 22
+observers["sub-margin-y"]()
+assert(sub_overlay.data:find("\\pos(800.0,872.5)", 1, true), "margin not followed: " .. sub_overlay.data)
+props["sub-pos"] = 50
+observers["sub-pos"]()
+assert(sub_overlay.data:find("\\pos(800.0,422.5)", 1, true), "sub-pos not followed: " .. sub_overlay.data)
+props["sub-outline-color"], props["sub-outline-size"], props["sub-margin-y"], props["sub-pos"] = nil, nil, nil, 100
+observers["sub-pos"]()
+-- The box holds the text with a margin; the text's bottom is where mpv's
+-- subtitles stand, 34 of 720 above the window's, and the box 4.25 under it.
 local a = sub_area()
-assert(a[4] == 864 and a[1] < 800 - 80 and a[3] > 800 + 80 and a[2] < 864 - 142, "panel box: " .. table.concat(a, " "))
+assert(math.abs(a[4] - 861.75) < 0.01 and a[1] < 800 - 80 and a[3] > 800 + 80 and a[2] < 864 - 142, "panel box: " .. table.concat(a, " "))
 cue("jeden dwa trzy cztery", "one two\nthree four")
 assert(rows() == "small jeden dwa | BIG one two | small trzy cztery | BIG three four", "dealt: " .. rows())
 cue("raz\ndwa\ntrzy", "all of it")
@@ -953,17 +982,17 @@ observers["sub-visibility"]()
 assert(sub_overlay.shown, "panel not back")
 
 -- Dragged, it is remembered by its bottom; the OSC need not show.
--- The pointer brings the OSC up, and the panel stands above it.
-move(800, 650); down(); assert(pressed, "the subtitle panel takes no click")
-move(700, 450); up()
-assert(math.abs(sub_area()[4] - 494.5) < 0.01 and saved_in(file):find('"sx":0.437500,"sy":0.549444', 1, true),
+-- At its first place it stands under the OSC, clear of it.
+move(800, 820); down(); assert(pressed, "the subtitle panel takes no click")
+move(700, 620); up()
+assert(math.abs(sub_area()[4] - 661.75) < 0.01 and saved_in(file):find('"sx":0.437500,"sy":0.735278', 1, true),
     "moved: " .. sub_area()[4] .. " " .. saved_in(file))
 assert(#commands == 0, "a drag of the panel did something else: " .. last())
 -- A longer cue grows it upwards.
 local low = sub_area()[2]
 cue("a\nb", "c\nd")
 assert(sub_area()[2] < low, "a longer cue did not grow the panel")
-assert(math.abs(sub_area()[4] - 494.5) < 0.01, "grown downwards")
+assert(math.abs(sub_area()[4] - 661.75) < 0.01, "grown downwards")
 down(); up() -- the first click of the double one
 down(); key("MBTN_LEFT_DBL"); up()
 assert(math.abs(sub_area()[4] - 694.5) < 0.01 and not saved_in(file):find('"sx"', 1, true), "not reset: " .. saved_in(file))

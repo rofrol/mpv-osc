@@ -86,7 +86,8 @@ ends; it parts before the red line.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
 - The icon beside them, like the `n` key, shows both languages in a floating
-  panel: over each EN line a smaller PL line, in place of mpv's own subtitles.
+  panel: over each EN line a smaller grey PL line, in place of mpv's own
+  subtitles, with their colour, outline (a little fainter) and place.
   EN is as large as mpv's subtitles are (`sub-font-size`, `sub-scale`). Drag the
   panel to move it and double-click it to put it back; while the controller is
   over it, it stands above. The two tracks break lines on their own, so the PL
