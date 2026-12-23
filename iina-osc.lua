@@ -2,7 +2,8 @@
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
 -- icons that take a colour under the pointer: "tint"; "track", the same with a
 -- lighter timeline that shows its extent; and "glow", "tint" whose timeline
--- turns into "track"'s under the pointer.
+-- turns into "track"'s under the pointer; and "corners", "tint" that marks the
+-- timeline's ends under the pointer.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -11,7 +12,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "tint",     -- "tint", "track" or "glow"
+    style = "tint",     -- "tint", "track", "glow" or "corners"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -20,7 +21,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { tint = "track", track = "glow", glow = "tint" }
+local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "tint" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
     opts.style = "tint"
@@ -528,6 +529,19 @@ local function draw_panel(out, l)
         clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
+    end
+    -- "corners" marks where the timeline starts and ends.
+    if opts.style == "corners" and state.visible and at_seek then
+        local function bar(x0, y0, x1, y1)
+            rect(out, WHITE, 160, math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1))
+        end
+        for _, e in ipairs({ { tl.x0 + 5 * s, 1 }, { tl.x1 - 5 * s, -1 } }) do
+            for _, f in ipairs({ { tl.y0 + 4 * s, 1 }, { tl.y1 - 4 * s, -1 } }) do
+                local x, dx, y, dy = e[1], e[2], f[1], f[2]
+                bar(x, y, x + dx * 6 * s, y + dy * 1.2 * s)
+                bar(x, y + dy * 1.2 * s, x + dx * 1.2 * s, y + dy * 6 * s)
+            end
+        end
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
     if state.visible and at_seek and duration > 0 then
