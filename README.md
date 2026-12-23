@@ -59,10 +59,10 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 The panel floats over the video: black, with slightly rounded corners, sharp
 icons, and a tall timeline with a thin position line and chapter marks inside
-it. It borrows only the look of uosc. There are two styles, and the palette
-button switches between them: `soft` (the default), with white icons, and
-`color`, where the icon under the pointer takes its own colour. The choice is
-remembered and wins over the `style` option. Without a choice, `style=` in the
+it. It borrows only the look of uosc. There are three styles, and the palette
+button goes through them: `soft` (the default), with white icons; `color`, where
+the icon under the pointer and its highlight take their own colour; and `tint`,
+where only the icon does. The choice is remembered and wins over the `style` option. Without a choice, `style=` in the
 options, or `--script-opts=iina-osc-style=color`, picks one.
 
 ## Use

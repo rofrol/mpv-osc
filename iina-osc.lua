@@ -1,6 +1,7 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
--- icons: "soft", and "color", where the icons take a colour under the pointer.
+-- icons: "soft"; "color", where the icon and its highlight take a colour under
+-- the pointer; and "tint", where only the icon does.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -9,7 +10,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "soft",     -- "soft" or "color"
+    style = "soft",     -- "soft", "color" or "tint"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -18,7 +19,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { soft = "color", color = "soft" }
+local NEXT_STYLE = { soft = "color", color = "tint", tint = "soft" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using soft")
     opts.style = "soft"
@@ -425,15 +426,15 @@ local function padded(b, pad)
     return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
 end
 
--- The colour each button takes under the pointer in the "color" style, written
--- as ASS wants it: blue, green, red.
+-- The colour each button takes under the pointer in the "color" and "tint"
+-- styles, written as ASS wants it: blue, green, red.
 local HOVER_COLORS = {
     play = "76E622", mute = "FFB000", style = "C43DFF", subs = "00D5FF", subs2 = "008CFF",
     audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
 }
 
 local function color_of(name, hovered)
-    return opts.style == "color" and name == hovered and HOVER_COLORS[name] or WHITE
+    return opts.style ~= "soft" and name == hovered and HOVER_COLORS[name] or WHITE
 end
 
 -- The button under the pointer, or the one being pressed, is highlighted.
@@ -445,8 +446,10 @@ local function draw_highlight(out, l)
     for _, name in ipairs(BUTTONS) do
         if name == hovered then
             local b = l[name]
-            -- A colour needs less transparency than white to show.
-            rect(out, color_of(name, hovered), color_of(name, hovered) == WHITE and 215 or 190, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
+            -- Only "color" tints the highlight; a colour needs less
+            -- transparency than white to show.
+            local tint = opts.style == "color" and HOVER_COLORS[name]
+            rect(out, tint or WHITE, tint and 190 or 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
     return hovered
