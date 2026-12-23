@@ -499,12 +499,11 @@ local function draw_panel(out, l)
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
     -- The volume is a small timeline: a thin position line over the panel, the
-    -- number at the other end, and a mark at 100% like a chapter's. It is lighter
-    -- than the panel, and lighter still up to the level, so that it does not
-    -- read as a part of the timeline under it.
+    -- number at the other end, and a mark at 100% like a chapter's. Its
+    -- background, one shade on both sides of the line, is lighter than the panel,
+    -- so that it does not read as a part of the timeline under it.
     local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 242, v.x0, v.y0, v.x1, v.y1, 2 * s)
-    if level > 0 then rect(out, WHITE, 240, v.x0, v.y0, vx, v.y1, 2 * s) end
+    rect(out, WHITE, 237, v.x0, v.y0, v.x1, v.y1, 2 * s)
     if volume_max > 100 then
         local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
         rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
@@ -530,17 +529,15 @@ local function draw_panel(out, l)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-    -- "corners" marks where the timeline starts and ends.
+    -- "corners" marks where the timeline starts and ends: a bottom corner at each.
     if opts.style == "corners" and state.visible and at_seek then
         local function bar(x0, y0, x1, y1)
             rect(out, WHITE, 160, math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1))
         end
         for _, e in ipairs({ { tl.x0 + 5 * s, 1 }, { tl.x1 - 5 * s, -1 } }) do
-            for _, f in ipairs({ { tl.y0 + 4 * s, 1 }, { tl.y1 - 4 * s, -1 } }) do
-                local x, dx, y, dy = e[1], e[2], f[1], f[2]
-                bar(x, y, x + dx * 6 * s, y + dy * 1.2 * s)
-                bar(x, y + dy * 1.2 * s, x + dx * 1.2 * s, y + dy * 6 * s)
-            end
+            local x, dx, y = e[1], e[2], tl.y1 - 4 * s
+            bar(x, y - 1.2 * s, x + dx * 6 * s, y)
+            bar(x, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s)
         end
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.

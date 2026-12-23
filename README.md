@@ -65,9 +65,9 @@ four styles, and that button goes through them: `tint` (the default); `track`,
 where the timeline is slightly lighter than the panel, so that its extent shows;
 `glow`, like `tint`, with the background of `track` only while the pointer is at
 the timeline or seeks; and `corners`, like `tint`, with small corner marks at
-both ends of the timeline at those times. The choice is remembered and wins over the `style` option. Without a
-choice, `style=` in the options, or `--script-opts=iina-osc-style=glow`, picks
-one.
+the bottom of both ends of the timeline at those times. The choice is remembered
+and wins over the `style` option. Without a choice, `style=` in the options, or
+`--script-opts=iina-osc-style=glow`, picks one.
 
 ## Use
 
