@@ -413,22 +413,29 @@ for _, style in ipairs({ "ends", "mono", "round" }) do
     assert(overlay.shown and lines() == 0, style .. ": end lines stay after the drag")
 end
 
--- "round" borders every icon (play, mute, three of tracks, three of the
--- playlist, fullscreen, the palette and its four paints: 14) in its own colour,
--- by 0.95 grid units (0.87 px), draws it that much smaller and bends its corners;
--- no other style borders anything.
-for _, style in ipairs({ "round", "ends", "mono" }) do
+-- "round" rounds only the framed icons: the subtitle buttons' and the palette's
+-- edge differ from "mono", no other shape does.
+local drawings = {}
+for _, style in ipairs({ "mono", "round" }) do
     reset(nil, 0, style)
     move(at(130, 8))
-    local bordered = select(2, overlay.data:gsub("\\bord0%.87\\shad0\\1c&HFFFFFF&\\1a&H00&\\3c&HFFFFFF&\\3a&H00&", ""))
-    local round = style == "round"
-    assert(overlay.shown and bordered == (round and 14 or 0), style .. ": bordered icons " .. bordered)
-    -- The pause bar's first vertex: in "round" inset to (5.95, 3.95) and curved
-    -- from 1.5 down its side. A frame's corner: pointed, or in "round" bent from
-    -- 2.5 before it, where the top edge ends at (19.5, 3.95).
-    assert(has("m 588.5 718.5") == round and has("m 587.6 716.2") == not round, style .. ": pause bar")
-    assert(has("796.9 717.1") == round and has("800.1 716.2") == not round, style .. ": frame")
+    assert(overlay.shown)
+    local list = {}
+    for line in overlay.data:gmatch("[^\n]+") do list[#list + 1] = line end
+    drawings[style] = list
 end
+assert(#drawings.mono == #drawings.round, "round: shapes " .. #drawings.round)
+local differ = 0
+for i, line in ipairs(drawings.mono) do
+    if line ~= drawings.round[i] then differ = differ + 1 end
+end
+assert(differ == 3, "round: shapes changed " .. differ)
+-- The second subtitle frame's corner (grid 2,4 to 22,20 in the box at 779,
+-- 713.5): pointed, or curved from 1.8 before it, where the top edge (y 3) ends.
+assert(has("797.5 716.2") and not has("800.1 716.2"), "round: frame")
+reset(nil, 0, "mono")
+move(at(130, 8))
+assert(has("800.1 716.2") and not has("797.5 716.2"), "mono: frame")
 
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its box (x 655..693), white, alpha ED hex.
@@ -474,7 +481,7 @@ assert(saved_in(p):find('"style":"mono"', 1, true), "mono not saved")
 -- The pointer has not moved: the button is still under it.
 assert(has("Style: mono") and not has("\\1c&H553BFF&"), "not switched to mono")
 click(at(144, 26))
-assert(saved_in(p):find('"style":"round"', 1, true) and has("Style: round") and has("\\bord0.87"),
+assert(saved_in(p):find('"style":"round"', 1, true) and has("Style: round") and has("797.5 716.2"),
     "not switched to round")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"ends"', 1, true), "ends not saved")
