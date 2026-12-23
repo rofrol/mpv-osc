@@ -3,7 +3,7 @@
 -- icons and rounded icon frames. Under the pointer the timeline shows a faint
 -- line along its bottom, from where it starts to where it ends.
 -- Drag the panel by its background; double-click the background to reset it.
--- Both languages show in a panel of their own, moved the same way.
+-- Both languages show together, looking like mpv's subtitles, moved the same way.
 
 local mp = require "mp"
 local msg = require "mp.msg"
@@ -234,7 +234,6 @@ end
 -- Drawing
 
 local WHITE, GREY, BLACK = "FFFFFF", "A0A0A0", "1E1A1A"
-local SUB_BACK = "1D1B1B" -- the subtitle panel's opaque background
 
 -- An alpha value with the fade applied.
 local function faded(alpha)
@@ -493,7 +492,10 @@ end
 
 local SECTION = "iina-osc"
 local SUB_SECTION = SECTION .. "-subs"
-local SUB_HOME = { x = 0.5, y = 0.96 } -- the subtitle panel: its middle and bottom
+-- The smaller PL line's size beside EN's, and how much of mpv's outline
+-- opacity the two have.
+local PL_SIZE, OUTLINE_OPACITY = 0.62, 0.75
+local SUB_HOME = { x = 0.5 } -- the subtitle panel's middle, until it is moved
 local BAR_SECTION = SECTION .. "-volume"
 
 local function stop_fade()
@@ -627,6 +629,12 @@ end
 -- The subtitle panel: over each line of the upper language (EN) the line of the
 -- lower one (PL), smaller. The two tracks break their lines on their own, so the
 -- smaller text is dealt over as many lines as the larger has.
+-- mpv's "#AARRGGBB" as ASS takes it: BGR, and how transparent.
+local function ass_color(property, default)
+    local a, red, green, blue = mp.get_property(property, default):match("^#(%x%x)(%x%x)(%x%x)(%x%x)$")
+    return blue .. green .. red, string.format("%02X", 255 - tonumber(a, 16))
+end
+
 local function render_subs()
     local w, h = mp.get_osd_size()
     if not (w and w > 0 and h > 0) or not in_panel() then return hide_subs() end
@@ -641,45 +649,49 @@ local function render_subs()
     -- The size mpv gives the subtitles, which scale with the window's height.
     local size = h / 720 * mp.get_property_number("sub-font-size", 38) * mp.get_property_number("sub-scale", 1)
     local font = mp.get_property("sub-font", "sans-serif")
+    -- Drawn as mpv draws its own subtitles: their colour, outline and margin.
+    local unit = h / 720 * mp.get_property_number("sub-scale", 1)
+    local outline = unit * mp.get_property_number("sub-outline-size", 3)
+    local color, alpha = ass_color("sub-color", "#FFFFFFFF")
+    local edge, edge_alpha = ass_color("sub-outline-color", "#FF000000")
+    edge_alpha = string.format("%02X", math.floor(255.5 - (255 - tonumber(edge_alpha, 16)) * OUTLINE_OPACITY))
+    local margin = h / 720 * mp.get_property_number("sub-margin-y", 34)
+    local low = h * mp.get_property_number("sub-pos", 100) / 100 - margin
     local lines = {}
     for i = 1, math.max(#upper, #lower) do
-        if lower[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1c&HB4B4B4&}%s", size * 0.7, escape(lower[i])) end
-        if upper[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1c&HFFFFFF&}%s", size, escape(upper[i])) end
+        if lower[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1a&H%s&\\1c&HB4B4B4&}%s", size * PL_SIZE, alpha, escape(lower[i])) end
+        if upper[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1a&H%s&\\1c&H%s&}%s", size, alpha, color, escape(upper[i])) end
     end
     local body = table.concat(lines, "\\N")
     local at = state.sub or SUB_HOME
     -- While the OSC shows, the panel stands clear of it, unless it is being dragged.
     local l = state.visible and not (state.press and state.press.key == "sub") and layout()
     local over = l and l.panel
-    local key = table.concat({ body, font, w, h, at.x, at.y,
+    local key = table.concat({ body, font, w, h, at.x, at.y or "", outline, edge, edge_alpha, low,
         over and table.concat({ over.x0, over.y0, over.x1, over.y1 }, " ") or "" }, "\n")
     if key == sub_drawn then return end
     sub_drawn = key
-    -- The line's own leading adds to the room above and below the text.
-    local side, pad = size * 0.5, size * 0.35
+    -- Nothing is drawn around the text: this much around it takes the drag.
+    local side, pad = size * 0.2, size * 0.1
     local function event(x, y)
-        return string.format("{\\an2\\pos(%.1f,%.1f)\\fn%s\\bord0\\shad0\\1c&HFFFFFF&}%s", x, y, font, body)
+        return string.format("{\\an2\\pos(%.1f,%.1f)\\fn%s\\bord%.1f\\shad0\\3c&H%s&\\3a&H%s&}%s",
+            x, y, font, outline, edge, edge_alpha, body)
     end
     sub_measure.res_x, sub_measure.res_y, sub_measure.data = w, h, event(w / 2, h / 2)
     local b = sub_measure:update()
     if not (b and b.x1 and b.x1 > b.x0) then return hide_subs() end
     local pw, ph = b.x1 - b.x0 + 2 * side, b.y1 - b.y0 + 2 * pad
     local cx = clamp(at.x * w, pw / 2, w - pw / 2)
-    local y1 = clamp(at.y * h, ph, h)
+    -- Until it is moved, the text stands where mpv puts its subtitles.
+    local y1 = clamp(state.sub and at.y * h or low + pad, ph, h)
     local p = l and l.panel
     if p and cx - pw / 2 < p.x1 and cx + pw / 2 > p.x0 and y1 > p.y0 and y1 - ph < p.y1 then
         y1 = math.max(ph, p.y0 - 4 * l.s)
     end
     state.sub_box = { x0 = cx - pw / 2, y0 = y1 - ph, x1 = cx + pw / 2, y1 = y1 }
-    local out = {}
-    local was = opacity
-    opacity = 1 -- the fade-out is the OSC's alone
-    rect(out, SUB_BACK, 0, state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, size * 0.25)
-    opacity = was
-    -- libass centres the text on its x; the measured box sits a little to a side
-    -- of it, so only the height is taken from the measurement.
-    out[#out + 1] = event(cx, h / 2 + (y1 - pad - b.y1))
-    sub_overlay.res_x, sub_overlay.res_y, sub_overlay.data = w, h, table.concat(out, "\n")
+    -- libass stands the text on its anchor, as mpv's own; the measured box sits
+    -- a little off the text, so only the size is taken from it.
+    sub_overlay.res_x, sub_overlay.res_y, sub_overlay.data = w, h, event(cx, y1 - pad)
     sub_overlay.z = -1 -- the OSC is drawn over it
     sub_overlay:update()
     mp.set_mouse_area(state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, SUB_SECTION)
@@ -1249,7 +1261,8 @@ end)
 
 for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chapter-list",
     "display-hidpi-scale", "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility",
-    "track-list", "sub-text", "secondary-sub-text", "sub-scale", "sub-font-size", "sub-font" }) do
+    "track-list", "sub-text", "secondary-sub-text", "sub-scale", "sub-font-size", "sub-font",
+    "sub-color", "sub-outline-color", "sub-outline-size", "sub-margin-y", "sub-pos" }) do
     mp.observe_property(name, "native", redraw)
 end
 
