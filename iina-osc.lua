@@ -436,7 +436,7 @@ local HOVER_COLORS = {
 }
 
 -- The edge and the paints of the style button's palette under the pointer, in
--- those styles. Its highlight takes the edge's colour in "tint" only.
+-- those styles. In "color" its highlight takes the edge's colour.
 local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB000" }
 
 local function color_of(name, hovered)
@@ -452,10 +452,9 @@ local function draw_highlight(out, l)
     for _, name in ipairs(BUTTONS) do
         if name == hovered then
             local b = l[name]
-            -- "color" tints the highlight, "tint" only the style button's; a
-            -- colour needs less transparency than white to show.
-            local tint = opts.style == "color" and HOVER_COLORS[name]
-                or opts.style == "tint" and name == "style" and EDGE_COLOR
+            -- Only "color" tints the highlight; a colour needs less
+            -- transparency than white to show.
+            local tint = opts.style == "color" and (name == "style" and EDGE_COLOR or HOVER_COLORS[name])
             rect(out, tint or WHITE, tint and 190 or 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
