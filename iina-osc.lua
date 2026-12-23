@@ -435,8 +435,9 @@ local HOVER_COLORS = {
     audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
 }
 
--- The paints of the style button's palette under the pointer, in those styles.
-local PAINT_COLORS = { "553BFF", "00D5FF", "76E622", "FFB000" }
+-- The edge and the paints of the style button's palette under the pointer, in
+-- those styles; its highlight stays white, so that they show.
+local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB000" }
 
 local function color_of(name, hovered)
     return opts.style ~= "soft" and name == hovered and HOVER_COLORS[name] or WHITE
@@ -485,12 +486,13 @@ local function draw_panel(out, l)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "style", "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         button(name, ICONS[name])
     end
+    local lit = opts.style ~= "soft" and hovered == "style"
+    icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), ICONS.style)
     for i, paint in ipairs(ICONS.paints) do
-        local color = opts.style ~= "soft" and hovered == "style" and PAINT_COLORS[i] or WHITE
-        icon(out, color, padded(l.style, 5 * s), paint)
+        icon(out, lit and PAINT_COLORS[i] or WHITE, padded(l.style, 5 * s), paint)
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, color_of("subs2", hovered), "2")
 
