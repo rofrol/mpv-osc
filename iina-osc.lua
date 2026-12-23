@@ -513,7 +513,6 @@ local function draw_uosc(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.timeline, l.volume
     rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
-    rect(out, "000000", opts.bg_alpha, tl.x0, tl.y0, tl.x1, tl.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
