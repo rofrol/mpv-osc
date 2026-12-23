@@ -47,7 +47,7 @@ mpv --no-config --osc=no --script="$PWD/iina-osc.lua" \
     --script="$HOME/.config/mpv/scripts/thumbfast.lua" film.mkv
 ```
 
-(The panel position is not saved with `--no-config`.)
+(The panel position and the chosen style are not saved with `--no-config`.)
 
 The controller has the same size windowed and in fullscreen; change it with `scale`.
 
@@ -58,8 +58,10 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 ## Styles
 
-Set `style=uosc` in the options, or `--script-opts=iina-osc-style=uosc`, for the
-second style: a full-width timeline with the buttons above it, a vertical volume
+The button with a small window icon switches between the two styles; the choice
+is remembered and wins over the `style` option. Without a choice, the option
+(`style=uosc` in the options, or `--script-opts=iina-osc-style=uosc`) sets the
+style. The second style is a full-width timeline with the buttons above it, a vertical volume
 slider at the right edge, and the title at the top in fullscreen or without a
 window border. Each part shows as the pointer comes near it. A windowed player
 keeps a thin progress line while the timeline is hidden. It is not uosc: there

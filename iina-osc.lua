@@ -2,6 +2,7 @@
 -- "iina", a draggable panel (drag it by its background; double-click the
 -- background to reset it), and "uosc", a full-width timeline with controls
 -- above it, modelled on the look of https://github.com/tomasklaen/uosc.
+-- A button switches between them.
 
 local mp = require "mp"
 local msg = require "mp.msg"
@@ -68,22 +69,41 @@ local function state_path()
     return nil
 end
 
-local function load_position()
-    local path = state_path()
+-- The saved state, or nil when there is no file to read.
+local function read_state(path)
     local file = path and io.open(path, "r")
-    if not file then return end
+    if not file then return nil end
     local data = utils.parse_json(file:read("*a") or "")
     file:close()
-    if type(data) == "table" and type(data.x) == "number" and type(data.y) == "number" then
+    return type(data) == "table" and data or {}
+end
+
+local function saved_style(data)
+    if data and (data.style == "iina" or data.style == "uosc") then return data.style end
+    return nil
+end
+
+local function load_position()
+    local path = state_path()
+    local data = read_state(path)
+    if not data then return end
+    opts.style = saved_style(data) or opts.style
+    if type(data.x) == "number" and type(data.y) == "number" then
         state.pos = { x = clamp(data.x, 0, 1), y = clamp(data.y, 0, 1) }
     else
         msg.warn("ignoring unreadable " .. path)
     end
 end
 
-local function save_position()
+-- Writes only what was just changed: the style, given by the button that picks
+-- one, or else the position. The other stays as in the file, where another
+-- player may have changed it.
+local function save_state(style)
     local path = state_path()
     if not path then return end
+    local data, pos = read_state(path), state.pos
+    if style and data and type(data.x) == "number" and type(data.y) == "number" then pos = data end
+    style = style or saved_style(data)
     local tmp = path .. ".tmp"
     local file, err = io.open(tmp, "w")
     if not file then
@@ -93,13 +113,13 @@ local function save_position()
         file, err = io.open(tmp, "w")
     end
     if not file then
-        msg.warn("cannot save the panel position: " .. tostring(err))
+        msg.warn("cannot save the panel position and style: " .. tostring(err))
         return
     end
-    local ok = file:write(utils.format_json(state.pos))
+    local ok = file:write(utils.format_json({ x = pos.x, y = pos.y, style = style }))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
-    if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
+    if not ok then msg.warn("cannot save the panel position and style: " .. tostring(err)) end
 end
 
 ---------------------------------------------------------------------------
@@ -120,6 +140,7 @@ local function iina_layout(w, h, s)
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
         mute = box(14, 14, 24, 24),
+        style = box(132, 14, 24, 24),
         volume = box(44, 18, 70, 16),
         back = box(168, 9, 34, 34),
         play = box(212, 8, 36, 36),
@@ -160,14 +181,15 @@ local function uosc_layout(w, h, s)
         subs2 = button(left + 2 * step + gap),
         audio = button(left + 3 * step + gap),
         full = button(right),
-        next = button(right - step - gap),
-        list = button(right - 2 * step - gap),
-        prev = button(right - 3 * step - gap),
+        style = button(right - step),
+        next = button(right - 2 * step - gap),
+        list = button(right - 3 * step - gap),
+        prev = button(right - 4 * step - gap),
         volume = box(vx0, vy, vx1, vy + tall),
         mute = box(vx0, vy + tall, vx1, vy + tall + 40 * s),
         volume_vertical = true,
         controls_left = box(left, y0, left + 3 * step + gap + BUTTON * s, y1),
-        controls_right = box(right - 3 * step - gap, y0, right + BUTTON * s, y1),
+        controls_right = box(right - 4 * step - gap, y0, right + BUTTON * s, y1),
         -- What the pointer's distance is measured to.
         groups = {
             bottom = box(0, y0, w, h),
@@ -192,7 +214,7 @@ local function inside(box, x, y)
 end
 
 local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "subs2", "list", "full", "time_right",
-    "prev", "next" }
+    "prev", "next", "style" }
 local SLIDERS = { "seek", "volume" }
 
 -- A style lays out only its own controls.
@@ -247,7 +269,8 @@ local function regions(l)
 end
 
 local SECTIONS = {}
-for i = 1, opts.style == "uosc" and 4 or 1 do
+-- One per click region; the uosc style uses all four.
+for i = 1, 4 do
     SECTIONS[i] = i == 1 and "iina-osc" or "iina-osc-" .. i
 end
 
@@ -381,6 +404,8 @@ local ICONS = {
         stroke(2.2, { 21, 15, 21, 21, 15, 21 }), stroke(2.2, { 9, 21, 3, 21, 3, 15 })),
     prev = stroke(2.6, { 15, 5, 8, 12, 15, 19 }),
     next = stroke(2.6, { 9, 5, 16, 12, 9, 19 }),
+    -- A window with a bar near its bottom: the style switch.
+    style = join(stroke(2, { 3, 4, 21, 4, 21, 20, 3, 20, 3, 4 }), stroke(3, { 7, 15.5, 17, 15.5 })),
 }
 
 -- Scales an icon's 24x24 grid into `box`.
@@ -526,7 +551,7 @@ local function draw_iina(out, l)
             string.format("%g", opts.seek_step))
     end
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    for _, name in ipairs({ "audio", "subs", "subs2", "list", "full" }) do
+    for _, name in ipairs({ "style", "audio", "subs", "subs2", "list", "full" }) do
         icon(out, LIGHT, padded(l[name], 3 * s), ICONS[name])
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
@@ -598,7 +623,7 @@ local function draw_uosc(out, l, fade)
         text(out, tl.x1 - 36 * s, cy, 17 * s, WHITE,
             duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
         icon(out, WHITE, padded(l.play, 5 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-        for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
+        for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "style", "full" }) do
             icon(out, WHITE, padded(l[name], 4 * s), ICONS[name])
         end
         text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 14 * s, WHITE, "2")
@@ -700,6 +725,10 @@ local ACTIONS = {
     time_right = function() state.remaining = not state.remaining end,
     prev = function() mp.commandv("playlist-prev") end,
     next = function() mp.commandv("playlist-next") end,
+    style = function()
+        opts.style = opts.style == "iina" and "uosc" or "iina"
+        save_state(opts.style)
+    end,
 }
 
 -- Right click on the arrows changes the playlist item.
@@ -753,7 +782,7 @@ local function finish_press(canceled)
     state.press = nil
     if press and l then
         if press.kind == "drag" and press.moved then
-            save_position()
+            save_state()
         elseif press.kind == "seek" then
             mp.commandv("seek", 100 * fraction(l.seek, state.mouse.x), "absolute-percent+exact")
         elseif press.kind == "button" and hit(l, state.mouse.x, state.mouse.y) == press.name then
@@ -809,7 +838,7 @@ local function on_double()
     if l and not state.dragged and hit(l, state.mouse.x, state.mouse.y) == "panel" then
         state.press = nil -- the second click has already started a drag
         state.pos = { x = 0.5, y = 0.82 }
-        save_position()
+        save_state()
         render()
     end
 end
