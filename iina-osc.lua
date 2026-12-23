@@ -595,8 +595,8 @@ local function draw_panel(out, l)
     local m, press, at_seek = state.mouse, state.press
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
     rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
-        -- It ends where the line along the bottom starts.
-        clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1 - 4 * s)
+        -- It reaches the panel's bottom, or ends on the line along the bottom.
+        clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1 - (state.visible and at_seek and 4 * s or 0))
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
