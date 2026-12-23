@@ -278,8 +278,9 @@ assert(not fade.timer.running and not overlay.shown, "fade never ends")
 -- The button under the pointer is highlighted, until a press is dragged off it.
 reset()
 move(at(130, 8)); local bare = drawn()
-move(at(24, 26)); assert(drawn() == bare + 1, "no highlight")
-down(); assert(drawn() == bare + 1, "no highlight while pressed")
+-- The highlight and the tooltip's background.
+move(at(24, 26)); assert(drawn() == bare + 2, "no highlight")
+down(); assert(drawn() == bare + 2, "no highlight while pressed")
 move(at(60, 26)); assert(drawn() == bare, "another button highlighted during a press")
 up()
 
@@ -377,9 +378,10 @@ local plain = white()
 for _, x in ipairs(BUTTONS_X) do
     move(at(x, 26))
     assert(overlay.shown and highlighted(), "at " .. x .. ": no highlight")
-    assert(white() == plain and coloured() == 1, "at " .. x .. ": an icon changed colour")
+    -- The one white element more is the tooltip's text.
+    assert(white() == plain + 1 and coloured() == 1, "at " .. x .. ": an icon changed colour")
     down()
-    assert(pressed and white() == plain and coloured() == 1, "at " .. x .. ": pressed")
+    assert(pressed and white() == plain + 1 and coloured() == 1, "at " .. x .. ": pressed")
     move(at(130, 8)); assert(overlay.shown and coloured() == 1, "at " .. x .. ": dragged off")
     assert(not overlay.data:find("nan", 1, true), "at " .. x .. ": broken path")
     up()
@@ -485,5 +487,24 @@ props["track-list"] = { { type = "sub", id = 5, lang = "fre" }, { type = "sub", 
 props.sid = 5
 handlers["dual-subs"]()
 assert(subs() == "5 nil nil nil" and said == "No subtitles in pl,pol or en,eng", "no language: " .. subs())
+
+-- A button says what it does while the pointer is over it, and only then.
+fresh()
+local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
+for x, label in pairs({ [24] = "Pause", [60] = "Mute", [148] = "Subtitles", [184] = "Second subtitles",
+        [220] = "Audio track", [256] = "Subtitles: pl below, en above (n)", [328] = "Previous file",
+        [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
+    assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
+end
+move(at(4, 4))
+assert(not has("Fullscreen") and not has("Pause"), "tooltip without a button under the pointer")
+props.pause, props.mute, props.fullscreen = true, true, true
+assert(tip(24) == "Play" and tip(60) == "Unmute" and tip(436) == "Exit fullscreen", "tooltip of the state")
+-- A press held on a button keeps its tooltip; dragged off, it has none.
+down()
+assert(has("Exit fullscreen"), "tooltip gone on a press")
+move(at(4, 4))
+assert(not has("Exit fullscreen"), "tooltip after dragging off")
+up()
 
 print("ok")

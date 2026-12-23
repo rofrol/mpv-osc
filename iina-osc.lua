@@ -441,6 +441,38 @@ local function draw_highlight(out, l)
             rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
+    return hovered
+end
+
+-- What a button does, as its tooltip says it.
+local TIPS = {
+    play = function() return mp.get_property_bool("pause", false) and "Play" or "Pause" end,
+    mute = function() return mp.get_property_bool("mute", false) and "Unmute" or "Mute" end,
+    subs = function() return "Subtitles" end,
+    subs2 = function() return "Second subtitles" end,
+    audio = function() return "Audio track" end,
+    dual = function()
+        local key = opts.dual_key ~= "" and " (" .. opts.dual_key .. ")" or ""
+        return string.format("Subtitles: %s below, %s above%s", opts.dual_bottom:match("[^,%s]*"),
+            opts.dual_top:match("[^,%s]*"), key)
+    end,
+    prev = function() return "Previous file" end,
+    list = function() return "Playlist" end,
+    next = function() return "Next file" end,
+    full = function() return mp.get_property_bool("fullscreen", false) and "Exit fullscreen" or "Fullscreen" end,
+}
+
+-- Above the panel, or below it when there is no room, centred on the button.
+local function draw_tip(out, l, name)
+    local s, b = l.s, l[name]
+    local label = TIPS[name]()
+    -- ASS gives no text width: about half the font size a character.
+    local half, height = (3 * #label + 8) * s, 18 * s
+    local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
+    local top = l.panel.y0 - height - 4 * s
+    if top < 0 then top = l.panel.y1 + 4 * s end
+    rect(out, BLACK, opts.bg_alpha, cx - half, top, cx + half, top + height, 2 * s)
+    text(out, cx, top + height / 2, 12 * s, WHITE, label)
 end
 
 -- uosc's look: flat black, small corners, a tall timeline with a thin position
@@ -449,7 +481,7 @@ local function draw_panel(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.seek, l.volume
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
-    draw_highlight(out, l)
+    local hovered = draw_highlight(out, l)
 
     local function button(name, path)
         icon(out, WHITE, padded(l[name], 5 * s), path)
@@ -510,6 +542,7 @@ local function draw_panel(out, l)
     text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
     text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
         duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
+    if TIPS[hovered] then draw_tip(out, l, hovered) end
 end
 
 local function render()
