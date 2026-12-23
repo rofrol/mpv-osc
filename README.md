@@ -73,6 +73,9 @@ ends.
   playlist item. The time on the right is what remains.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
+- The button with two lines of text, or the `n` key, shows Polish subtitles at
+  the bottom and English ones at the top; used again, it turns both off. The
+  languages and the key are options.
 
 ## Options
 
@@ -84,7 +87,13 @@ hide_timeout=1.5
 seek_step=10
 bg_alpha=40
 fade_duration=0.2
+dual_bottom=pl,pol
+dual_top=en,eng
+dual_key=n
 ```
+
+`dual_bottom` and `dual_top` list the codes of one language each, as the files
+tag their subtitle tracks.
 
 ## Test
 

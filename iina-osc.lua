@@ -15,6 +15,9 @@ local opts = {
     seek_step = 10,     -- seconds per wheel step over the timeline
     bg_alpha = 40,      -- panel transparency, 0 (opaque) to 255
     fade_duration = 0.2, -- seconds of the fade-out, 0 to hide at once (UI animation)
+    dual_bottom = "pl,pol", -- language codes of the subtitles shown at the bottom
+    dual_top = "en,eng",    -- and of those shown at the top
+    dual_key = "n",         -- the key of both, empty for none
 }
 options.read_options(opts, "iina-osc")
 if not (opts.scale > 0) then opts.scale = 1 end
@@ -127,7 +130,7 @@ local function layout()
         -- 14 between icons; the slider has no padding, so 9 on its sides
         -- leaves 14 there too.
         play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-        subs = button(132), subs2 = button(168), audio = button(204),
+        subs = button(132), subs2 = button(168), audio = button(204), dual = button(240),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
     }
@@ -137,7 +140,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "play", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+local BUTTONS = { "mute", "play", "dual", "audio", "subs", "subs2", "list", "full", "prev", "next" }
 local SLIDERS = { "seek", "volume" }
 
 local function hit(l, x, y)
@@ -310,6 +313,9 @@ local function icon_set()
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
             line({ 20, 8, 20, 16 })),
         subs = join(frame(), line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
+        -- Both tracks at once: a line of each, above and below.
+        dual = join(frame(), line({ 6.5, 8.5, 10, 8.5 }), line({ 14, 8.5, 17.5, 8.5 }),
+            line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
         subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
@@ -450,7 +456,7 @@ local function draw_panel(out, l)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "dual", "prev", "list", "next" }) do
         button(name, ICONS[name])
     end
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
@@ -540,7 +546,60 @@ end
 ---------------------------------------------------------------------------
 -- Actions
 
+-- The subtitle track of one of the languages: full subtitles before forced
+-- ones and before those for the hard of hearing, then the one shown now.
+local function subtitle(languages, shown, taken)
+    local wanted = {}
+    for code in languages:lower():gmatch("[^,%s]+") do wanted[code] = true end
+    local best, best_rank
+    for _, track in ipairs(mp.get_property_native("track-list") or {}) do
+        local lang = (track.lang or ""):lower()
+        if track.type == "sub" and track.id ~= taken and (wanted[lang] or wanted[lang:match("^[^-_]*")]) then
+            local rank = (track.forced and 4 or 0) + (track["hearing-impaired"] and 2 or 0)
+                + (track.id == shown and 0 or 1)
+            if not best or rank < best_rank then best, best_rank = track.id, rank end
+        end
+    end
+    return best
+end
+
+-- Turns on the two languages, one at the bottom and one at the top; turns the
+-- subtitles off when they are on in just that way.
+local function toggle_dual_subs()
+    local sid, second = mp.get_property_number("sid"), mp.get_property_number("secondary-sid")
+    local bottom = subtitle(opts.dual_bottom, sid)
+    local top = subtitle(opts.dual_top, second, bottom)
+    if not (bottom or top) then
+        mp.osd_message(string.format("No subtitles in %s or %s", opts.dual_bottom, opts.dual_top))
+        return
+    end
+    local on = sid == bottom and second == top
+        and mp.get_property_bool("sub-visibility", true)
+        and mp.get_property_bool("secondary-sub-visibility", true)
+        and mp.get_property_number("sub-pos") == 100
+        and mp.get_property_number("secondary-sub-pos") == 0
+    -- Both off first: mpv does not select a track that the other one shows.
+    mp.set_property("sid", "no")
+    mp.set_property("secondary-sid", "no")
+    if on then
+        mp.osd_message("Subtitles off")
+        return
+    end
+    if bottom then mp.set_property_number("sid", bottom) end
+    if top then mp.set_property_number("secondary-sid", top) end
+    mp.set_property_bool("sub-visibility", true)
+    mp.set_property_bool("secondary-sub-visibility", true)
+    mp.set_property_number("sub-pos", 100)
+    mp.set_property_number("secondary-sub-pos", 0)
+    if not (bottom and top) then
+        mp.osd_message("No subtitles in " .. (bottom and opts.dual_top or opts.dual_bottom))
+    end
+end
+
+mp.add_key_binding(opts.dual_key ~= "" and opts.dual_key or nil, "dual-subs", toggle_dual_subs)
+
 local ACTIONS = {
+    dual = toggle_dual_subs,
     mute = function() mp.commandv("cycle", "mute") end,
     play = function() mp.commandv("cycle", "pause") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
