@@ -61,10 +61,11 @@ The panel floats over the video: black, with slightly rounded corners, sharp
 icons, and a tall timeline with a red position line and chapter marks inside it.
 It borrows only the look of uosc. Under the pointer an icon takes its own colour,
 and the palette button shows a pink edge and paints in four colours. There are
-three styles, and that button goes through them: `tint` (the default); `track`,
+four styles, and that button goes through them: `tint` (the default); `track`,
 where the timeline is slightly lighter than the panel, so that its extent shows;
-and `glow`, like `tint`, with the background of `track` only while the pointer
-is at the timeline or seeks. The choice is remembered and wins over the `style` option. Without a
+`glow`, like `tint`, with the background of `track` only while the pointer is at
+the timeline or seeks; and `corners`, like `tint`, with small corner marks at
+both ends of the timeline at those times. The choice is remembered and wins over the `style` option. Without a
 choice, `style=` in the options, or `--script-opts=iina-osc-style=glow`, picks
 one.
 

@@ -293,7 +293,8 @@ assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
 move(at(144, 26)); assert(has("Style: tint"), "an unknown style did not fall back to tint")
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color" }) do
-    for option, tip in pairs({ tint = "Style: tint", track = "Style: track", glow = "Style: glow" }) do
+    for option, tip in pairs({ tint = "Style: tint", track = "Style: track", glow = "Style: glow",
+        corners = "Style: corners" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -336,7 +337,7 @@ local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 184, "00D5FF" }, { 220, "
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
 local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
-for _, style in ipairs({ "tint", "track", "glow" }) do
+for _, style in ipairs({ "tint", "track", "glow", "corners" }) do
     reset(nil, 0, style)
     -- The position line is red also without the pointer; "full" shares its red
     -- with a palette paint only.
@@ -395,11 +396,43 @@ for _, style in ipairs({ "tint", "track", "glow" }) do
     local sent = #commands
     down(); move(at(130, 8))
     assert(pressed and #commands > sent and commands[#commands][1] == "seek", style .. ": no seek drag")
-    assert(background() == (style == "tint" and "none" or "EE"),
+    assert(background() == ((style == "track" or style == "glow") and "EE" or "none"),
         style .. ": timeline during a seek drag " .. background())
     assert(overlay.shown and colored("4D4DFF") == 0 and colored("0000FF") == 1 and shaped("0000FF", "00"),
         style .. ": red during a seek drag")
     up()
+end
+
+-- "corners" marks the timeline's ends, two thin bars in each corner (alpha A0),
+-- only with the pointer at the timeline or during a seek drag.
+local function bars() return select(2, overlay.data:gsub("\\1a&HA0&", "")) end
+for _, style in ipairs({ "corners", "tint", "track", "glow" }) do
+    reset(nil, 0, style)
+    local marks = style == "corners" and 8 or 0
+    move(at(130, 8))
+    assert(overlay.shown and bars() == 0, style .. ": corners without the pointer")
+    move(at(230, 66))
+    assert(bars() == marks, style .. ": corners " .. bars())
+    -- In each corner a flat bar 6 long and, clear of it, an upright one, 5 and
+    -- 4 units in from the timeline (570..1030 by 741.5..777.5).
+    if style == "corners" then
+        -- Each bar as { left, top, right, bottom }: all four corners, in order.
+        for _, r in ipairs({
+            { 575, 745.5, 581, 746.7 }, { 575, 746.7, 576.2, 751.5 },
+            { 575, 772.3, 581, 773.5 }, { 575, 767.5, 576.2, 772.3 },
+            { 1019, 745.5, 1025, 746.7 }, { 1023.8, 746.7, 1025, 751.5 },
+            { 1019, 772.3, 1025, 773.5 }, { 1023.8, 767.5, 1025, 772.3 } }) do
+            -- The start of a square-cornered path, to the opposite corner.
+            local top = string.format("%.1f %.1f", r[3], r[2])
+            local path = string.format("m %.1f %.1f l %s b %s %s %s l %.1f %.1f",
+                r[1], r[2], top, top, top, top, r[3], r[4])
+            assert(has(path), "no corner bar at " .. path)
+        end
+    end
+    down(); move(at(130, 8))
+    assert(pressed and bars() == marks, style .. ": corners during a seek drag " .. bars())
+    up()
+    assert(overlay.shown and bars() == 0, style .. ": corners stay after the drag")
 end
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
@@ -434,6 +467,8 @@ click(at(144, 26))
 assert(has("Style: glow") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to glow")
 assert(saved_in(p):find('"style":"glow"', 1, true), "glow not saved")
 click(at(144, 26))
+assert(saved_in(p):find('"style":"corners"', 1, true) and has("Style: corners"), "not switched to corners")
+click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
 assert(has("Style: tint") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to tint")
 move(at(24, 26))
@@ -466,7 +501,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"track"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"track"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
