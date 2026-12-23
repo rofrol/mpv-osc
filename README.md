@@ -77,6 +77,8 @@ ends.
   vertical slider.
 - The large button in the middle plays and pauses; the arrows beside it go to the previous and next
   playlist item. The time on the right is what remains.
+- The panel is symmetric around play: the subtitle buttons on its left; audio,
+  chapter marks, playlist and fullscreen on its right.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
 - The icon beside them turns both on or off, like the `n` key; EN stands over PL
