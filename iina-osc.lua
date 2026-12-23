@@ -520,11 +520,11 @@ local function draw_panel(out, l)
     end
     -- Where the timeline starts and ends. "round" marks each end with an upright
     -- line on the panel's edge, whose bottom is the part of the panel's rounded
-    -- corner within the line; "base" draws one line along the bottom, as faint as
-    -- the background under an icon.
+    -- corner within the line; "base" draws one line along the bottom, a little
+    -- brighter than the background under an icon.
     if state.visible and at_seek then
         if opts.style == "base" then
-            rect(out, WHITE, 215, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
+            rect(out, WHITE, 185, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
         else
             for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
                 local x, dx, y = e[1], e[2], tl.y1

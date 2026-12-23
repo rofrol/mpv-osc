@@ -346,9 +346,9 @@ local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
 -- The end lines are the only shapes at alpha A0.
 local function lines() return count("\\1a&HA0&") end
 -- The line along the timeline's bottom (y 777.5), 4 units high with the panel's
--- corners, alpha D7 hex.
+-- corners, alpha B9 hex.
 local function base()
-    return has("\\1c&HFFFFFF&\\1a&HD7&\\p1}m 572.0 773.5 l 1028.0 773.5")
+    return has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 572.0 773.5 l 1028.0 773.5")
         and has("1028.0 777.5 l 572.0 777.5 b 570.9 777.5 570.0 776.6 570.0 775.5")
 end
 local function red() return has("\\1c&H0000FF&\\1a&H00&") end
