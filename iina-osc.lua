@@ -517,11 +517,11 @@ local function draw_panel(out, l)
         button(name, ICONS[name])
     end
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
-    -- A language's button is a filled key while its subtitles are shown.
+    -- A language's button is white while its subtitles are shown, else grey.
     for _, name in ipairs({ "below", "above" }) do
-        local b, on = l[name], shown(name)
-        if on then rect(out, WHITE, 0, b.x0 + 3 * s, b.y0 + 6 * s, b.x1 - 3 * s, b.y1 - 6 * s, 3 * s) end
-        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 14 * s, on and BLACK or WHITE, language(name))
+        local b = l[name]
+        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 16 * s, shown(name) and WHITE or "808080",
+            language(name))
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
