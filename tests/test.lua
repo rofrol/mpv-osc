@@ -1,12 +1,12 @@
 -- Run from the repository root: luajit tests/test.lua
 -- Drives iina-osc.lua against a fake `mp` through mouse events only.
 
-local commands, props, observers, handlers, messages, keys, area, timer
+local commands, props, observers, handlers, messages, keys, areas, timer
 local now = 0
 local fade
 local overlay
 
-local function reset(saved, fade_duration)
+local function reset(saved, fade_duration, style)
     commands, observers, handlers, messages = {}, {}, {}, {}
     props = { duration = 1000, ["time-pos"] = 100, volume = 50, ["volume-max"] = 100,
         pause = false }
@@ -25,6 +25,7 @@ local function reset(saved, fade_duration)
     function mp.get_property_number(n, d) return props[n] or d end
     function mp.get_property_bool(n, d) if props[n] == nil then return d end return props[n] end
     function mp.get_property_native(n) return props[n] end
+    function mp.get_property(n) return props[n] end
     function mp.set_property_number(n, v) props[n] = v end
     function mp.set_property_bool(n, v) props[n] = v end
     function mp.set_property(n, v) props[n] = v end
@@ -37,7 +38,8 @@ local function reset(saved, fade_duration)
         handlers[name] = f
     end
     function mp.get_script_name() return "iina_osc" end
-    function mp.set_mouse_area(x0, y0, x1, y1) area = { x0, y0, x1, y1 } end
+    areas = {}
+    function mp.set_mouse_area(x0, y0, x1, y1, section) areas[section] = { x0, y0, x1, y1 } end
     function mp.add_timeout(_, f)
         timer = f
         return { kill = function() end, resume = function() end }
@@ -61,7 +63,10 @@ local function reset(saved, fade_duration)
 
     package.loaded["mp"] = mp
     package.loaded["mp.msg"] = { warn = function() end, error = function() end }
-    package.loaded["mp.options"] = { read_options = function(o) o.fade_duration = fade_duration or o.fade_duration end }
+    package.loaded["mp.options"] = { read_options = function(o)
+        o.fade_duration = fade_duration or o.fade_duration
+        o.style = style or o.style
+    end }
     package.loaded["mp.utils"] = {
         parse_json = function(s)
             local x, y = s:match('"x":([%d.]+),"y":([%d.]+)')
@@ -85,7 +90,10 @@ end
 -- Like mpv: a key reaches the section only inside its mouse area.
 local function captured()
     local m = props["mouse-pos"]
-    return m.x >= area[1] and m.x <= area[3] and m.y >= area[2] and m.y <= area[4]
+    for _, a in pairs(areas) do
+        if a[3] > a[1] and m.x >= a[1] and m.x <= a[3] and m.y >= a[2] and m.y <= a[4] then return true end
+    end
+    return false
 end
 local pressed
 local function down()
@@ -110,7 +118,7 @@ assert(overlay.shown, "stays while the pointer rests on it")
 move(10, 10); timer()
 assert(not overlay.shown)
 move(at(230, 26)); move(10, 10); timer()
-assert(area[3] == 0, "hidden panel captures nothing")
+assert(areas["iina-osc"][3] == 0, "hidden panel captures nothing")
 
 -- mpv reports the pointer gone while the window switches to or from
 -- fullscreen: the panel stays. Outside a switch it hides.
@@ -247,7 +255,7 @@ end
 reset()
 now = 20
 move(at(232, 26)); move(10, 10); timer()
-assert(fade.timer.running and overlay.shown and area[3] == 0, "no fade")
+assert(fade.timer.running and overlay.shown and areas["iina-osc"][3] == 0, "no fade")
 now = 20.1
 fade.tick()
 -- Every element fades: none stays more than half opaque (alpha 80 hex).
@@ -283,5 +291,98 @@ up()
 reset(nil, 0)
 move(at(232, 26)); move(10, 10); timer()
 assert(not overlay.shown and not fade.timer.running)
+
+-- An unknown style is the IINA one.
+reset(nil, 0, "other")
+move(at(232, 26)); click(at(232, 26)); assert(last() == "cycle pause", last())
+
+-- uosc style in the 1600x900 window: the timeline is y 860..900, the buttons
+-- are y 820..852, the volume slider is x 1552..1592, y 330..530.
+local function uosc(fade_duration) return reset(nil, fade_duration or 0, "uosc") end
+local function has(str) return overlay.data:find(str, 1, true) ~= nil end
+
+-- Elements show by the pointer's distance; away from them a windowed player
+-- keeps only the progress line, and a fullscreen one nothing.
+uosc()
+move(800, 300)
+assert(overlay.shown and not has("01:40") and drawn() == 2, "progress line only")
+assert(not captured(), "hidden elements capture nothing")
+move(800, 880)
+assert(has("01:40") and has("-15:00") and captured(), "timeline near the pointer")
+timer()
+assert(has("01:40"), "uosc hid by time")
+move(800, 740)
+assert(has("01:40") and not has("\\1c&HFFFFFF&\\1a&H00&}01:40"), "not partly faded")
+props.fullscreen = true
+move(800, 300)
+assert(overlay.shown and drawn() == 0, "progress line in fullscreen")
+
+-- A click anywhere on the timeline seeks there.
+uosc()
+click(400, 880); assert(last() == "seek 25 absolute-percent+exact", last())
+click(1560, 880); assert(last() == "seek 97.5 absolute-percent+exact", last())
+
+-- The buttons; the gap between them stays the video's.
+local p5 = uosc()
+click(24, 836); assert(last() == "cycle pause", last())
+click(1466, 836); assert(last() == "playlist-prev", last())
+click(1534, 836); assert(last() == "playlist-next", last())
+click(1576, 836); assert(last() == "cycle fullscreen", last())
+move(800, 836); assert(not captured(), "gap between the buttons captured")
+assert(not io.open(p5), "uosc saved a position")
+
+-- The volume slider is vertical.
+uosc()
+click(1572, 330); assert(props.volume == 100, props.volume)
+click(1572, 480); assert(props.volume == 25, props.volume)
+click(1572, 550); assert(last() == "cycle mute", last())
+
+-- The title and playlist position show at the top without a window border.
+uosc()
+props["media-title"], props["playlist-count"], props["playlist-pos-1"] = "Some film", 3, 2
+move(400, 10); assert(not has("Some film"), "title under a window border")
+props.border = false
+move(401, 10); assert(has("Some film") and has("2/3"))
+
+-- Leaving the window fades what was shown.
+uosc(0.2)
+now = 40
+move(800, 880); leave()
+now = 40.1
+fade.tick()
+assert(has("01:40") and not captured(), "no fade out")
+now = 40.3
+fade.tick()
+assert(not has("01:40") and drawn() == 2, "fade never ends")
+
+-- The progress line goes when the stream no longer has a length.
+uosc()
+move(800, 300); leave()
+assert(overlay.shown and drawn() == 2, "no progress line after leaving")
+props.duration = nil
+observers.duration("duration", nil)
+assert(not overlay.shown, "stale progress line")
+
+-- Leaving the window during a fullscreen switch hides uosc at once.
+uosc()
+now = 50
+move(800, 880)
+assert(has("01:40") and captured(), "not shown before the switch")
+observers.fullscreen("fullscreen", false)
+leave()
+assert(not has("01:40"), "kept after leaving during a switch")
+
+-- A drag released outside the window leaves nothing shown.
+uosc()
+move(800, 880); down()
+assert(has("01:40"), "not shown while dragging")
+leave(); up()
+assert(not has("01:40") and drawn() == 2, "shown after a release outside")
+
+-- A thumbnail taller than the room above the controls stays on screen.
+uosc()
+messages["thumbfast-info"]('{"width":200,"height":900}')
+move(800, 880)
+assert(commands[#commands][3] == "thumb" and commands[#commands][6] >= 0, "thumbnail above the window")
 
 print("ok")
