@@ -28,10 +28,15 @@ if not (opts.bg_alpha >= 0 and opts.bg_alpha <= 255) then opts.bg_alpha = 40 end
 if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_duration = 0.2 end
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
-local PANEL_W, PANEL_H = 460, 79
+-- PAD widens the panel on each side of its buttons, BAR_PAD the slider's sides.
+local PAD, BAR_PAD = 3, 5
+local PANEL_W, PANEL_H = 460 + 2 * PAD, 79
 local TIMELINE_H = 30
 -- The vertical volume slider, a small panel of its own.
-local BAR_W, BAR_H = 38, 172
+local BAR_W, BAR_H = 38 + 2 * BAR_PAD, PANEL_H
+-- A drag docks it to a side of the panel within SNAP of that place sideways and
+-- twice SNAP up or down, and pulls it away past that. Docked, the two are one.
+local SNAP = 16
 
 local overlay = mp.create_osd_overlay("ass-events")
 local sub_overlay = mp.create_osd_overlay("ass-events")
@@ -47,6 +52,7 @@ local state = {
     pos = { x = 0.5, y = 0.82 },
     chapters = false, -- chapter marks on the timeline, off until asked for
     bar = { x = 0.97, y = 0.45 }, -- the vertical slider's centre, likewise
+    snap = nil, -- "left" or "right": docked to that side of the panel
     dragged = false, -- the last finished press moved the panel
     press = nil,  -- nil, or { kind = "drag" | "seek" | "vvolume" | "button", ... }
     thumb_shown = false,
@@ -91,6 +97,7 @@ local function load_position()
             state.bar = { x = clamp(data.vx, 0, 1), y = clamp(data.vy, 0, 1) }
         end
         state.chapters = data.chapters == true
+        if data.snap == "left" or data.snap == "right" then state.snap = data.snap end
         if type(data.sx) == "number" and type(data.sy) == "number" then
             state.sub = { x = clamp(data.sx, 0, 1), y = clamp(data.sy, 0, 1) }
         end
@@ -108,12 +115,16 @@ local function save_state(changed)
         chapters = state.chapters }
     -- The subtitle panel has a place of its own only once it has been moved.
     if state.sub then record.sx, record.sy = state.sub.x, state.sub.y end
+    record.snap = state.snap or nil
     local disk = read_state(path) or {}
     if changed ~= "pos" and type(disk.x) == "number" and type(disk.y) == "number" then
         record.x, record.y = disk.x, disk.y
     end
     if changed ~= "bar" and type(disk.vx) == "number" and type(disk.vy) == "number" then
         record.vx, record.vy = disk.vx, disk.vy
+    end
+    if changed ~= "bar" and type(disk.x) == "number" then
+        record.snap = (disk.snap == "left" or disk.snap == "right") and disk.snap or nil
     end
     -- A file without the panel's place is another window's reset of it.
     if changed ~= "sub" and type(disk.x) == "number" then
@@ -149,25 +160,33 @@ local function layout()
     local hidpi = mp.get_property_number("display-hidpi-scale", 1)
     -- Constant in points: the same size windowed and in fullscreen.
     local s = hidpi * opts.scale
-    s = math.min(s, w / (PANEL_W + 8), h / (PANEL_H + 8))
+    local docked = state.snap and BAR_W or 0
+    s = math.min(s, w / (PANEL_W + docked + 8), h / (PANEL_H + 8))
 
     local pw, ph = PANEL_W * s, PANEL_H * s
-    local x = clamp(state.pos.x * w - pw / 2, 0, w - pw)
+    -- A docked slider moves with the panel, and both stay in the window.
+    local left = state.snap == "left" and docked * s or 0
+    local right = state.snap == "right" and docked * s or 0
+    local x = clamp(state.pos.x * w - pw / 2, left, w - pw - right)
     local y = clamp(state.pos.y * h - ph / 2, 0, h - ph)
 
     local function box(ux, uy, uw, uh)
         return { x0 = x + ux * s, y0 = y + uy * s, x1 = x + (ux + uw) * s, y1 = y + (uy + uh) * s }
     end
 
-    -- A low window shrinks the vertical slider alone.
-    local vs = math.min(s, h / (BAR_H + 8))
-    local bx = clamp(state.bar.x * w - BAR_W * vs / 2, 0, w - BAR_W * vs)
-    local by = clamp(state.bar.y * h - BAR_H * vs / 2, 0, h - BAR_H * vs)
+    local bx, by
+    if state.snap then
+        bx = state.snap == "left" and x - left or x + pw
+        by = y
+    else
+        bx = clamp(state.bar.x * w - BAR_W * s / 2, 0, w - BAR_W * s)
+        by = clamp(state.bar.y * h - BAR_H * s / 2, 0, h - BAR_H * s)
+    end
     local function vbox(ux, uy, uw, uh)
-        return { x0 = bx + ux * vs, y0 = by + uy * vs, x1 = bx + (ux + uw) * vs, y1 = by + (uy + uh) * vs }
+        return { x0 = bx + ux * s, y0 = by + uy * s, x1 = bx + (ux + uw) * s, y1 = by + (uy + uh) * s }
     end
 
-    local function button(ux) return box(ux, 10, 32, 32) end
+    local function button(ux) return box(ux + PAD, 10, 32, 32) end
     return {
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
@@ -179,11 +198,11 @@ local function layout()
         subs = button(8), subs2 = button(44), dual = button(80),
         -- EN over PL, as their subtitles stand on the screen, beside the icon
         -- that turns on both.
-        above = box(117, 10, 30, 16), below = box(117, 26, 30, 16),
+        above = box(117 + PAD, 10, 30, 16), below = box(117 + PAD, 26, 30, 16),
         audio = button(312), chapters = button(348), list = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         sub = state.sub_box, -- the subtitle panel as drawn, in OSD pixels
-        bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
+        bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7 + BAR_PAD, 8, 24, 43), vmute = vbox(7 + BAR_PAD, 53, 24, 24),
     }
 end
 
@@ -215,6 +234,7 @@ end
 -- Drawing
 
 local WHITE, GREY, BLACK = "FFFFFF", "A0A0A0", "1E1A1A"
+local SUB_BACK = "1D1B1B" -- the subtitle panel's opaque background
 
 -- An alpha value with the fade applied.
 local function faded(alpha)
@@ -623,8 +643,8 @@ local function render_subs()
     local font = mp.get_property("sub-font", "sans-serif")
     local lines = {}
     for i = 1, math.max(#upper, #lower) do
-        if lower[i] then lines[#lines + 1] = string.format("{\\fs%.1f}%s", size * 0.7, escape(lower[i])) end
-        if upper[i] then lines[#lines + 1] = string.format("{\\fs%.1f}%s", size, escape(upper[i])) end
+        if lower[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1c&HB4B4B4&}%s", size * 0.7, escape(lower[i])) end
+        if upper[i] then lines[#lines + 1] = string.format("{\\fs%.1f\\1c&HFFFFFF&}%s", size, escape(upper[i])) end
     end
     local body = table.concat(lines, "\\N")
     local at = state.sub or SUB_HOME
@@ -635,14 +655,15 @@ local function render_subs()
         over and table.concat({ over.x0, over.y0, over.x1, over.y1 }, " ") or "" }, "\n")
     if key == sub_drawn then return end
     sub_drawn = key
-    local pad = size * 0.35
+    -- The line's own leading adds to the room above and below the text.
+    local side, pad = size * 0.5, size * 0.35
     local function event(x, y)
         return string.format("{\\an2\\pos(%.1f,%.1f)\\fn%s\\bord0\\shad0\\1c&HFFFFFF&}%s", x, y, font, body)
     end
     sub_measure.res_x, sub_measure.res_y, sub_measure.data = w, h, event(w / 2, h / 2)
     local b = sub_measure:update()
     if not (b and b.x1 and b.x1 > b.x0) then return hide_subs() end
-    local pw, ph = b.x1 - b.x0 + 2 * pad, b.y1 - b.y0 + 2 * pad
+    local pw, ph = b.x1 - b.x0 + 2 * side, b.y1 - b.y0 + 2 * pad
     local cx = clamp(at.x * w, pw / 2, w - pw / 2)
     local y1 = clamp(at.y * h, ph, h)
     local p = l and l.panel
@@ -653,10 +674,11 @@ local function render_subs()
     local out = {}
     local was = opacity
     opacity = 1 -- the fade-out is the OSC's alone
-    rect(out, BLACK, opts.bg_alpha, state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, 6 * h / 720)
+    rect(out, SUB_BACK, 0, state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, size * 0.25)
     opacity = was
-    -- The text goes where the measured one would be, moved into the panel.
-    out[#out + 1] = event(w / 2 + (cx - (b.x0 + b.x1) / 2), h / 2 + (y1 - pad - b.y1))
+    -- libass centres the text on its x; the measured box sits a little to a side
+    -- of it, so only the height is taken from the measurement.
+    out[#out + 1] = event(cx, h / 2 + (y1 - pad - b.y1))
     sub_overlay.res_x, sub_overlay.res_y, sub_overlay.data = w, h, table.concat(out, "\n")
     sub_overlay.z = -1 -- the OSC is drawn over it
     sub_overlay:update()
@@ -693,7 +715,8 @@ local function draw_tip(out, l, name)
     local top = l.panel.y0 - height - 4 * s
     if top < 0 then top = l.panel.y1 + 4 * s end
     -- The vertical slider's is beside it: to the left, or right with no room.
-    if name == "vmute" then
+    -- Docked, it goes above the panel like the others.
+    if name == "vmute" and not state.snap then
         cx = l.bar.x0 - 4 * s - half
         if cx < half then cx = clamp(l.bar.x1 + 4 * s + half, half, l.w - half) end
         top = clamp((b.y0 + b.y1 - height) / 2, 0, l.h - height)
@@ -705,7 +728,13 @@ end
 local function draw_bar(out, l)
     local bar, v = l.bar, l.vvolume
     local s = (bar.x1 - bar.x0) / BAR_W
-    rect(out, BLACK, opts.bg_alpha, bar.x0, bar.y0, bar.x1, bar.y1, 2 * s)
+    if state.snap then
+        -- The panel's background covers it: only a faint line between them.
+        local x = state.snap == "right" and bar.x0 or bar.x1
+        rect(out, WHITE, 210, x - 0.5 * s, bar.y0 + 8 * s, x + 0.5 * s, bar.y1 - 8 * s)
+    else
+        rect(out, BLACK, opts.bg_alpha, bar.x0, bar.y0, bar.x1, bar.y1, 2 * s)
+    end
     local volume, volume_max = mp.get_property_number("volume", 0), mp.get_property_number("volume-max", 100)
     local y = v.y1 - (v.y1 - v.y0) * clamp(volume / volume_max, 0, 1)
     rect(out, WHITE, 237, v.x0, v.y0, v.x1, v.y1, 2 * s)
@@ -715,11 +744,23 @@ local function draw_bar(out, l)
     end
     rect(out, WHITE, 0, v.x0, clamp(y - s, v.y0, v.y1 - 2 * s), v.x1, clamp(y + s, v.y0 + 2 * s, v.y1))
     local pointer = state.mouse
-    if state.visible and pointer.hover and inside(v, pointer.x, pointer.y) then
+    -- Not while the pointer holds something else: it then sets no level.
+    local held = state.press and state.press.kind ~= "vvolume"
+    if state.visible and not held and pointer.hover and inside(v, pointer.x, pointer.y) then
         rect(out, WHITE, 150, v.x0, pointer.y - 0.5 * s, v.x1, pointer.y + 0.5 * s)
     end
-    text(out, (bar.x0 + bar.x1) / 2, bar.y0 + 15 * s, 13 * s, WHITE, string.format("%.0f", volume))
-    icon(out, WHITE, padded(l.vmute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    -- The level's number, over the slider while the pointer can change it.
+    local over = state.visible and pointer.hover and inside(bar, pointer.x, pointer.y)
+        and not inside(l.vmute, pointer.x, pointer.y)
+    if (state.press and state.press.kind == "vvolume") or (over and not state.press) then
+        local cx, half, height = (bar.x0 + bar.x1) / 2, 17 * s, 18 * s
+        cx = clamp(cx, half, l.w - half)
+        local top = bar.y0 - height - 4 * s
+        if top < 0 then top = bar.y1 + 4 * s end
+        rect(out, BLACK, opts.bg_alpha, cx - half, top, cx + half, top + height, 2 * s)
+        text(out, cx, top + height / 2, 12 * s, WHITE, string.format("%.0f", volume))
+    end
+    icon(out, WHITE, padded(l.vmute, s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
 end
 
 -- uosc's look: flat black, small corners, a tall timeline with a thin position
@@ -727,7 +768,10 @@ end
 local function draw_panel(out, l)
     local s = l.s
     local p, tl = l.panel, l.seek
-    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
+    -- One background with a docked slider.
+    local x0 = state.snap and math.min(p.x0, l.bar.x0) or p.x0
+    local x1 = state.snap and math.max(p.x1, l.bar.x1) or p.x1
+    rect(out, BLACK, opts.bg_alpha, x0, p.y0, x1, p.y1, 2 * s)
     local hovered = draw_highlight(out, l, false)
 
     local function button(name, path)
@@ -767,7 +811,7 @@ local function draw_panel(out, l)
     -- The position line reaches the panel's bottom, through the gap.
     rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
         clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
-    if state.visible and m.hover and inside(tl, m.x, m.y) then
+    if state.visible and not (press and press.kind ~= "seek") and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
     -- Chapter marks, if turned on: short lines inside the timeline, only with the
@@ -781,8 +825,8 @@ local function draw_panel(out, l)
         end
     end
     local cy = (tl.y0 + tl.y1) / 2
-    text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
-    text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
+    text(out, tl.x0 + (36 + PAD) * s, cy, 15 * s, WHITE, format_time(time))
+    text(out, tl.x1 - (36 + PAD) * s, cy, 15 * s, WHITE,
         duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
     draw_bar(out, l)
     draw_highlight(out, l, true)
@@ -930,10 +974,32 @@ local function drag_to(l, x, y)
     end
     local box = press.size or l[press.box]
     local pw, ph = box.x1 - box.x0, box.y1 - box.y0
-    local cx = clamp(x - press.dx, pw / 2, l.w - pw / 2)
+    -- The panel drags a docked slider along, which needs room on its side.
+    local left, right = 0, 0
+    if press.key == "pos" and state.snap then
+        local side = BAR_W * l.s
+        left, right = state.snap == "left" and side or 0, state.snap == "right" and side or 0
+    end
+    local cx = clamp(x - press.dx, pw / 2 + left, l.w - pw / 2 - right)
     local cy = clamp(y - press.dy, ph / 2, l.h - ph / 2)
     -- The subtitle panel is kept by its bottom: its height follows the text.
     if press.key == "sub" then cy = cy + ph / 2 end
+    if press.key == "bar" then
+        -- The magnet: near a side of the panel the slider goes there.
+        local p = l.panel
+        -- With the panel at a window's edge the place is that edge: docking
+        -- there makes the panel give way.
+        local places = {
+            left = math.max(p.x0 - pw / 2, pw / 2),
+            right = math.min(p.x1 + pw / 2, l.w - pw / 2),
+        }
+        state.snap = nil
+        for side, at in pairs(places) do
+            if math.abs(cx - at) <= SNAP * l.s and math.abs(cy - ph / 2 - p.y0) <= 2 * SNAP * l.s then
+                state.snap, cx, cy = side, at, p.y0 + ph / 2
+            end
+        end
+    end
     state[press.key] = { x = cx / l.w, y = cy / l.h }
     press.moved = true
     if press.key == "sub" then render_subs() end
@@ -968,7 +1034,10 @@ end
 local function finish_press(canceled)
     local press, l = state.press, layout()
     if canceled then
-        if press and press.kind == "drag" then state[press.key] = press.origin end
+        if press and press.kind == "drag" then
+            state[press.key] = press.origin
+            if press.key == "bar" then state.snap = press.snap end
+        end
         press = nil
     end
     state.dragged = press ~= nil and press.kind == "drag" and press.moved == true
@@ -1017,6 +1086,7 @@ local function on_left(event, routed)
                 box = name,
                 key = key,
                 origin = state[key],
+                snap = state.snap,
                 x = state.mouse.x,
                 y = state.mouse.y,
                 dx = state.mouse.x - (l[name].x0 + l[name].x1) / 2,
@@ -1037,7 +1107,11 @@ local function on_double()
     local name = l and hit(l, state.mouse.x, state.mouse.y)
     if not state.dragged and (name == "panel" or name == "bar") then
         state.press = nil -- the second click has already started a drag
-        if name == "panel" then state.pos = { x = 0.5, y = 0.82 } else state.bar = { x = 0.97, y = 0.45 } end
+        if name == "panel" then
+            state.pos = { x = 0.5, y = 0.82 }
+        else
+            state.bar, state.snap = { x = 0.97, y = 0.45 }, nil
+        end
         save_state(name == "panel" and "pos" or "bar")
         render()
     end
