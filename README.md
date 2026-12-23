@@ -67,9 +67,12 @@ ends; it parts before the red line.
 
 - Each button says what it does while the pointer is over it.
 - Drag the panel by its background. Double-click the background to reset it.
-- A vertical volume slider of its own shows with the panel, at the right edge at
-  first. It is dragged and reset by its background in the same way, and has a
-  mute button; the panel has no volume control of its own.
+- A vertical volume slider of its own shows with the panel, as high as it, at
+  the right edge at first. It is dragged and reset by its background in the same
+  way, and has a mute button; the panel has no volume control of its own. The
+  level's number shows over it while the pointer is on it or drags the level.
+- Brought near the panel's left or right side, the slider docks there and then
+  moves with the panel. Drag it away to free it.
 - The button with the marked line turns on the chapter marks, which then show
   while the pointer is at the timeline. They are off at first, the button grey,
   and the choice is remembered. With two mpv windows open, each saves only what

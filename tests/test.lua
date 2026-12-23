@@ -27,7 +27,7 @@ local function reset(saved, fade_duration)
         local body = self.data:match("^%b{}(.*)$")
         local width, height = 0, 0
         for line in (body .. "\\N"):gmatch("(.-)\\N") do
-            local size, str = line:match("^{\\fs([%d.]+)}(.*)$")
+            local size, str = line:match("^{\\fs([%d.]+)[^}]*}(.*)$")
             width, height = math.max(width, 10 * #str), height + tonumber(size)
         end
         return { x0 = x - width / 2, y0 = y - height, x1 = x + width / 2, y1 = tonumber(y) }
@@ -99,7 +99,7 @@ local function reset(saved, fade_duration)
             local vx, vy = s:match('"vx":([%d.]+),"vy":([%d.]+)')
             if x then
                 return { x = tonumber(x), y = tonumber(y), vx = tonumber(vx), vy = tonumber(vy),
-                    style = s:match('"style":"(%a+)"'),
+                    style = s:match('"style":"(%a+)"'), snap = s:match('"snap":"(%a+)"'),
                     sx = tonumber(s:match('"sx":([%d.]+)')), sy = tonumber(s:match('"sy":([%d.]+)')), chapters = ({ ["true"] = true, ["false"] = false })[s:match('"chapters":(%a+)')] }
             end
             local w, h = s:match('"width":(%d+),"height":(%d+)')
@@ -110,9 +110,10 @@ local function reset(saved, fade_duration)
             assert(type(t.chapters) == "boolean", "chapters saved as a " .. type(t.chapters))
             for key in pairs(t) do
                 assert(key == "x" or key == "y" or key == "vx" or key == "vy" or key == "chapters"
-                    or key == "sx" or key == "sy", "saved field: " .. key)
+                    or key == "sx" or key == "sy" or key == "snap", "saved field: " .. key)
             end
             local place = t.sx and string.format(',"sx":%f,"sy":%f', t.sx, t.sy) or ""
+            if t.snap then place = place .. ',"snap":"' .. t.snap .. '"' end
             return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f,"chapters":%s%s}', t.x, t.y, t.vx, t.vy,
                 tostring(t.chapters), place)
         end,
@@ -121,8 +122,9 @@ local function reset(saved, fade_duration)
     return path
 end
 
--- With a 1600x900 window the unit is 1 px and the panel is 460x79 centred at
--- (800, 738), so its top left corner is (570, 698.5).
+-- With a 1600x900 window the unit is 1 px and the panel is 466x79 centred at
+-- (800, 738), so its top left corner is (567, 698.5). `at` counts from its
+-- buttons' origin, 3 in from that corner.
 local function at(ux, uy) return 570 + ux, 698.5 + uy end
 local function move(x, y)
     props["mouse-pos"] = { x = x, y = y, hover = true }
@@ -247,7 +249,7 @@ click(at(230, 66)); assert(last() == "seek 50 absolute-percent+exact", last())
 
 -- A drag seeks exactly too: a keyframe seek would go back to the last keyframe.
 reset()
-move(at(230, 66)); down(); move(at(345, 66))
+move(at(230, 66)); down(); move(at(346.5, 66))
 assert(pressed and last() == "seek 75 absolute-percent+exact", "drag: " .. last())
 up()
 
@@ -259,10 +261,10 @@ local saved = f:read("*a"); f:close()
 assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000,"chapters":false}', 600 / 1600, 438 / 900), saved)
 move(510, 404); down(); move(-500, -500); up()
 f = assert(io.open(path)); saved = f:read("*a"); f:close()
-assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000,"chapters":false}', 230 / 1600, 39.5 / 900), saved)
+assert(saved == string.format('{"x":%f,"y":%f,"vx":0.970000,"vy":0.450000,"chapters":false}', 233 / 1600, 39.5 / 900), saved)
 
 -- The saved position is loaded: the play button follows the panel.
-reset(string.format('{"x":%f,"y":%f}', 230 / 1600, 39.5 / 900))
+reset(string.format('{"x":%f,"y":%f}', 233 / 1600, 39.5 / 900))
 click(230, 26); assert(last() == "cycle pause", last())
 
 -- A click without movement saves nothing.
@@ -273,7 +275,7 @@ assert(not io.open(path), "nothing saved")
 -- thumbfast is asked for a thumbnail on seek bar hover and cleared after.
 reset()
 messages["thumbfast-info"]('{"width":200,"height":100}')
-move(at(115, 66))
+move(at(113.5, 66))
 local c = commands[#commands]
 assert(c[2] == "thumbfast" and c[3] == "thumb" and c[4] == 250, last())
 move(at(130, 8))
@@ -359,7 +361,7 @@ click(at(230, 24)); assert(last() == "cycle pause", last())
 click(at(190, 24)); assert(last() == "playlist-prev", last())
 click(at(270, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
-click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
+click(at(113.5, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
 move(at(230, 24)); timer()
 assert(overlay.shown and captured(), "hidden while the pointer rests on it")
 move(10, 10)
@@ -370,7 +372,7 @@ assert(not overlay.shown, "panel does not hide")
 -- Slightly rounded corners, icons with sharp ones, and rounded icon frames.
 fresh()
 move(at(230, 24))
-assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
+assert(has("m 569.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
 assert(has("m 791.2 713.2"), "icons have rounded corners")
 -- The frames of the two subtitle icons are of one size, curved from 1.8 before
@@ -403,11 +405,11 @@ local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
 -- The line along the timeline's bottom (y 777.5), 4 units high with the panel's
 -- corners, alpha B9 hex.
--- It parts before the red line, which stands at x 616 (100 s of 1000): a part
--- ends at x 611 and the next starts at x 621, each rounded by 2.
+-- It parts before the red line, which stands at x 613.6 (100 s of 1000): a part
+-- ends at x 608.6 and the next starts at x 618.6, each rounded by 2.
 local function base()
-    return has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 572.0 773.5 l 609.0 773.5")
-        and has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 623.0 773.5 l 1028.0 773.5")
+    return has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 569.0 773.5 l 606.6 773.5")
+        and has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 620.6 773.5 l 1031.0 773.5")
 end
 local function red() return has("\\1c&H0000FF&\\1a&H00&") end
 -- The shapes and texts in a colour that is not one of the panel's greys.
@@ -436,7 +438,7 @@ end
 fresh()
 move(at(130, 8))
 assert(overlay.shown and not base(), "timeline line without the pointer")
-local function filled() return has("m 572.0 747.5 l 1028.0 747.5") or has("\\1a&HA0&") end
+local function filled() return has("m 569.0 747.5 l 1031.0 747.5") or has("\\1a&HA0&") end
 move(at(230, 66))
 assert(base() and not filled() and red() and coloured() == 1, "no timeline line under the pointer")
 local sent = #commands
@@ -466,7 +468,7 @@ for _, level in ipairs({ 0, 50, 100 }) do
     move(at(130, 8))
     local backgrounds = select(2, overlay.data:gsub("\\1a&HED&", ""))
     assert(overlay.shown and backgrounds == 1
-        and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 1542.0 347.0 l 1562.0 347.0"),
+        and has("\\1c&HFFFFFF&\\1a&HED&\\p1}m 1542.0 373.5 l 1562.0 373.5"),
         "volume " .. level .. " background: " .. backgrounds)
 end
 -- The panel has no volume control: the wheel changes nothing over it.
@@ -632,14 +634,14 @@ move(at(4, 4))
 assert(not has("Exit fullscreen"), "tooltip after dragging off")
 up()
 
--- The vertical slider is a box of its own: 38x172 with its centre at (0.97,
--- 0.45), so from (1533, 319); its track is x 1540..1564, y 347..453, the mute
--- button x 1536..1568, y 455..487.
+-- The vertical slider is a box of its own, as high as the panel: 48x79 with its
+-- centre at (0.97, 0.45), so from (1528, 365.5); its track is x 1540..1564,
+-- y 373.5..416.5, the mute button the same across, y 418.5..442.5.
 local p5 = fresh()
 move(at(130, 8))
-assert(has("m 1535.0 319.0"), "no vertical slider")
-assert(has("m 1540.0 399.0 l 1564.0 399.0"), "vertical level not at 50")
-move(1552, 347 + 106 / 4)
+assert(has("m 1530.0 365.5"), "no vertical slider")
+assert(has("m 1540.0 394.0 l 1564.0 394.0"), "vertical level not at 50")
+move(1552, 384.25)
 assert(captured(), "vertical slider takes no clicks")
 down()
 assert(props.volume == 75, "vertical click: " .. tostring(props.volume))
@@ -649,20 +651,20 @@ up()
 assert(io.open(p5) == nil, "setting the volume saved a position")
 move(1552, 400); key("WHEEL_UP", { event = "press" })
 assert(last() == "add volume 2", "wheel over the vertical slider: " .. last())
-move(1552, 470); key("WHEEL_DOWN", { event = "press" })
+move(1552, 430); key("WHEEL_DOWN", { event = "press" })
 assert(last() == "add volume -2", "wheel over its mute button: " .. last())
-click(1552, 470); assert(last() == "cycle mute", "vertical mute: " .. last())
+click(1552, 430); assert(last() == "cycle mute", "vertical mute: " .. last())
 props.mute = true
-move(1552, 471); assert(has("}Unmute"), "vertical mute tooltip of the state")
+move(1552, 431); assert(has("}Unmute"), "vertical mute tooltip of the state")
 props.mute = false
-move(1552, 470)
+move(1552, 430)
 assert(has("}Mute"), "no tooltip on the vertical mute button")
 -- It stays under a resting pointer.
-move(1536, 330); timer()
+move(1536, 370); timer()
 assert(overlay.shown and captured(), "hidden under the pointer")
 -- A click mpv routed to it stays its own although the pointer has left it since.
 do
-    move(1536, 330)
+    move(1536, 370)
     local click_bar = handlers[routed().MBTN_LEFT]
     props["mouse-pos"] = { x = 100, y = 100, hover = true }
     click_bar({ event = "down" })
@@ -671,45 +673,167 @@ do
     local sent = #commands
     click(at(230, 26))
     assert(#commands == sent + 1 and last() == "cycle pause", "a click on the vertical slider dragged the panel: " .. last())
-    move(1486, 330); assert(captured(), "the vertical slider did not follow its drag")
+    move(1486, 370); assert(captured(), "the vertical slider did not follow its drag")
     -- The second press of a double-click drags no more.
-    down(); up(); down(); key("MBTN_LEFT_DBL"); move(700, 330); up()
-    move(1536, 330); assert(captured(), "the double-clicked slider was dragged on")
+    down(); up(); down(); key("MBTN_LEFT_DBL"); move(700, 370); up()
+    move(1536, 370); assert(captured(), "the double-clicked slider was dragged on")
     -- A click on the panel whose pointer has moved onto the slider since stays
     -- the panel's, and the other way round, without pressing what is under it.
     move(at(230, 26))
     local click_panel = handlers[routed().MBTN_LEFT]
-    props["mouse-pos"] = { x = 1552, y = 470, hover = true }
+    props["mouse-pos"] = { x = 1552, y = 430, hover = true }
     sent = #commands
     click_panel({ event = "down" }); click_panel({ event = "up" })
     assert(#commands == sent, "a panel click pressed the slider: " .. last())
-    move(1536, 330)
+    move(1536, 370)
     local from_bar = handlers[routed().MBTN_LEFT]
     local x, y = at(230, 26)
     props["mouse-pos"] = { x = x, y = y, hover = true }
     from_bar({ event = "down" }); from_bar({ event = "up" })
     assert(#commands == sent, "a slider click pressed the panel: " .. last())
-    move(1536, 330)
+    move(1536, 370)
 end
 -- Dragged by its background, it moves alone and is remembered; a canceled drag
 -- goes back, and a double-click resets it.
-down(); move(736, 330); up()
+down(); move(736, 370); up()
 assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000,"chapters":false}', saved_in(p5))
-move(736, 330); down(); move(200, 600); up(true)
+move(736, 370); down(); move(200, 600); up(true)
 move(at(230, 26)); click(at(230, 26)); assert(last() == "cycle pause", "the panel moved: " .. last())
-move(736, 330); assert(captured(), "a canceled drag stayed")
+move(736, 370); assert(captured(), "a canceled drag stayed")
 down(); up(); down(); key("MBTN_LEFT_DBL"); up()
 assert(saved_in(p5) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false}', saved_in(p5))
 -- A saved place is restored.
 reset('{"x":0.500000,"y":0.820000,"vx":0.470000,"vy":0.450000,"chapters":false}', 0)
-move(736, 330); assert(captured(), "saved place of the vertical slider ignored")
+move(736, 370); assert(captured(), "saved place of the vertical slider ignored")
 
 -- Where the two boxes overlap, the slider takes the click.
 reset('{"x":0.500000,"y":0.820000,"vx":0.360000,"vy":0.820000}', 0)
-move(576, 738); down(); up()
--- The point is 48 of the track's 106 units above its bottom (y 786).
-assert(math.abs(props.volume - 100 * 48 / 106) < 0.01, "the slider did not take the click: " .. props.volume)
+move(576, 717.25); down(); up()
+-- The point is 32.25 of the track's 43 units above its bottom (y 749.5).
+assert(math.abs(props.volume - 75) < 0.01, "the slider did not take the click: " .. props.volume)
 assert(routed() == sections["iina-osc-volume"].keys, "the panel's section comes first")
+
+-- A magnet docks it to a side of the panel (x 567..1033, y 698.5..777.5), its
+-- centre then at 1057 on the right and 543 on the left. It is taken
+-- by its background, 16 left of and 35 above its centre.
+local function bar_area() local b = areas["iina-osc-volume"]; return string.format("%g %g %g %g", b[1], b[2], b[3], b[4]) end
+local function panel_area() local b = areas["iina-osc"]; return string.format("%g %g %g %g", b[1], b[2], b[3], b[4]) end
+local function drag(x0, y0, x1, y1) move(x0, y0); down(); move(x1, y1); up() end
+local AT = '{"x":%f,"y":%f,"vx":%f,"vy":%f,"chapters":false%s}'
+local function place(x, y, vx, vy, snap)
+    return string.format(AT, x, y, vx, vy, snap and ',"snap":"' .. snap .. '"' or "")
+end
+local d = fresh()
+move(at(130, 8))
+drag(1536, 370, 1080, 703) -- 39 beside its place: free
+assert(bar_area() == "1072 698.5 1120 777.5" and not saved_in(d):find("snap", 1, true), "docked from afar: " .. bar_area())
+drag(1080, 703, 1051, 712) -- 10 and 9 off: docks
+assert(bar_area() == "1033 698.5 1081 777.5", "not docked right: " .. bar_area())
+assert(saved_in(d) == place(0.5, 0.82, 1057 / 1600, 0.82, "right"), "dock not saved: " .. saved_in(d))
+-- They are one box, a faint line between them.
+assert(has("m 569.0 698.5 l 1079.0 698.5") and has("m 1032.5 706.5"), "not one box")
+-- Held by the slider after it docked, the pointer draws no level line over it.
+move(1051, 702); down(); move(1052, 703)
+assert(has("m 1032.5 706.5") and not has("m 1035.0 698.5"), "the docked slider has a background of its own")
+move(1057, 722)
+assert(captured() and has("m 1032.5 706.5") and not has("m 1045.0 721.5"), "a level line follows a drag")
+up()
+assert(has("m 1045.0 721.5"), "no level line under a resting pointer")
+-- Docked, it goes where the panel goes.
+drag(574, 702.5, 474, 502.5)
+assert(panel_area() == "467 498.5 933 577.5" and bar_area() == "933 498.5 981 577.5",
+    "not together: " .. panel_area() .. " / " .. bar_area())
+-- At the window's edge the pair stays whole.
+drag(474, 502.5, 1600, 502.5)
+assert(panel_area() == "1086 498.5 1552 577.5" and bar_area() == "1552 498.5 1600 577.5",
+    "pushed apart at the edge: " .. panel_area() .. " / " .. bar_area())
+assert(saved_in(d):find('"x":0.824375', 1, true), "the panel's saved place is past its room: " .. saved_in(d))
+-- Pulled by its own background it comes away.
+drag(1565, 503, 900, 200)
+assert(bar_area() == "887 195.5 935 274.5" and panel_area() == "1086 498.5 1552 577.5", "not pulled away: " .. bar_area())
+assert(not saved_in(d):find("snap", 1, true), "still docked in the file")
+-- On the left as well.
+d = fresh()
+move(at(130, 8))
+drag(1536, 370, 519, 703)
+assert(bar_area() == "519 698.5 567 777.5" and saved_in(d):find('"snap":"left"', 1, true), "not docked left: " .. bar_area())
+assert(has("m 521.0 698.5 l 1031.0 698.5") and has("m 566.5 706.5"), "not one box on the left")
+move(535, 703); down(); move(200, 200); up(true)
+assert(bar_area() == "519 698.5 567 777.5", "a canceled pull undocked it: " .. bar_area())
+-- A double-click on the panel keeps the dock, one on the slider ends it.
+drag(574, 702.5, 674, 702.5)
+assert(bar_area() == "619 698.5 667 777.5", "left side does not follow: " .. bar_area())
+down(); up(); down(); key("MBTN_LEFT_DBL"); up()
+assert(bar_area() == "519 698.5 567 777.5", "reset of the panel undocked: " .. bar_area())
+move(535, 703); down(); up(); down(); key("MBTN_LEFT_DBL"); up()
+assert(bar_area() == "1528 365.5 1576 444.5" and not saved_in(d):find("snap", 1, true), "reset keeps the dock: " .. bar_area())
+-- A docked place is loaded.
+d = fresh(place(0.5, 0.82, 0.97, 0.45, "left"))
+move(at(130, 8))
+assert(bar_area() == "519 698.5 567 777.5", "dock not loaded: " .. bar_area())
+-- A saved place at an edge leaves room for the docked slider, on either side.
+fresh(place(1, 0.82, 0.97, 0.45, "right")); move(at(130, 8))
+assert(bar_area() == "1552 698.5 1600 777.5", "out of the window on the right: " .. bar_area())
+fresh(place(0, 0.82, 0.97, 0.45, "left")); move(at(130, 8))
+assert(bar_area() == "0 698.5 48 777.5", "out of the window on the left: " .. bar_area())
+-- Docked, the mute tooltip stands above the panel, off both boxes.
+fresh(place(0.5, 0.82, 0.97, 0.45, "right")); move(1057, 763)
+assert(has("}Mute") and has("m 1039.0 676.5"), "the mute tooltip over the boxes")
+-- A panel at a window's edge gives way to a slider brought to that edge.
+for _, side in ipairs({ { x = 0, drop = 3, bar = "0 698.5 48 777.5", panel = "48 698.5 514 777.5" },
+    { x = 1, drop = 1597, bar = "1552 698.5 1600 777.5", panel = "1086 698.5 1552 777.5" } }) do
+    fresh(place(side.x, 0.82, 0.5, 0.45)); move(side.x == 0 and 230 or 1370, 750)
+    drag(806, 370, side.drop, 703)
+    assert(bar_area() == side.bar and panel_area() == side.panel,
+        "no docking at the edge: " .. bar_area() .. " / " .. panel_area())
+    -- Held there, it stays docked.
+    move(side.drop, 703); down(); move(side.drop, 704); move(side.drop, 705); up()
+    assert(bar_area() == side.bar, "came off the edge: " .. bar_area())
+end
+-- Nor a line on the timeline, where a dragged box passes over it.
+fresh(); move(at(130, 8)); move(1536, 370); down(); move(700, 760)
+assert(has("m 694.0 755.5") and not has("m 699.5 "), "a seek line follows a drag")
+move(700, 500); up(); move(700, 760)
+assert(has("m 699.5 "), "no seek line under a resting pointer")
+-- Another window's dock, or its end of one, is kept by a save of something else.
+for _, snap in ipairs({ "right", false }) do
+    d = fresh()
+    if not snap then d = fresh(place(0.5, 0.82, 0.97, 0.45, "left")) end
+    local theirs = place(0.1, 0.2, 0.3, 0.4, snap)
+    local f = assert(io.open(d, "w")); f:write(theirs); f:close()
+    move(at(130, 8)); click(at(364, 26))
+    assert(saved_in(d) == theirs:gsub('"chapters":false', '"chapters":true'), "the dock changed: " .. saved_in(d))
+end
+
+-- The level's number shows over the slider only while the pointer can change it:
+-- over the slider (x 1528..1576, y 365.5..444.5) or dragging its level.
+local function numbered(n) return (overlay.data .. "\n"):find("}" .. n .. "\n", 1, true) ~= nil end
+fresh()
+move(at(130, 8))
+assert(overlay.shown and not numbered(50), "a number at rest")
+move(1552, 380)
+assert(numbered(50) and has("m 1537.0 343.5"), "no number over the slider")
+move(1552, 430)
+assert(has("}Mute") and not numbered(50), "a number on the mute button")
+move(1552, 395); down(); move(900, 373.5); observers.volume("volume", props.volume)
+assert(numbered(100), "no number while dragging the level")
+up()
+assert(overlay.shown and not numbered(100), "the number stays after the drag")
+-- A seek drag carried over the slider shows none.
+move(at(230, 66)); down(); move(1552, 380)
+assert(pressed and overlay.shown and not numbered(100), "a number during a seek drag")
+-- Nor does either slider draw its pointer line while the other is held.
+assert(not has("m 1540.0 379.5"), "a level line during a seek drag")
+move(at(230, 66)); assert(has("m 799.5 "), "a seek drag without its line")
+up()
+move(1552, 395); down(); move(700, 760)
+assert(overlay.shown and not has("m 699.5 "), "a seek line during a level drag")
+move(1552, 380); assert(has("m 1540.0 379.5"), "a level drag without its line")
+up()
+-- A drag of the box shows none.
+fresh(); move(at(130, 8)); move(1536, 370); down(); move(1400, 370)
+assert(has("m 1394.0 365.5") and not numbered(50), "a number on a dragged slider")
+up()
 
 -- The icon turns on both languages; EN stands over PL beside it.
 fresh()
@@ -766,11 +890,11 @@ expect("turning on and off", function() move(at(130, 8)); click(at(364, 26)); cl
     '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":false}')
 expect("a panel drag", function() move(at(4, 4)); down(); move(at(-96, 4)); up() end,
     '{"x":0.437500,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
-expect("a slider drag", function() move(at(130, 8)); move(1536, 330); down(); move(736, 330); up() end,
+expect("a slider drag", function() move(at(130, 8)); move(1536, 370); down(); move(736, 370); up() end,
     '{"x":0.100000,"y":0.200000,"vx":0.470000,"vy":0.450000,"chapters":true}')
 expect("a panel reset", function() move(at(4, 4)); down(); key("MBTN_LEFT_DBL"); up() end,
     '{"x":0.500000,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
-expect("a slider reset", function() move(at(130, 8)); move(1536, 330); down(); key("MBTN_LEFT_DBL"); up() end,
+expect("a slider reset", function() move(at(130, 8)); move(1536, 370); down(); key("MBTN_LEFT_DBL"); up() end,
     '{"x":0.100000,"y":0.200000,"vx":0.970000,"vy":0.450000,"chapters":true}')
 
 -- The subtitle panel: over each EN line a smaller PL line.
@@ -782,12 +906,14 @@ local function rows()
     local out = {}
     local body = sub_overlay.data:match("\n%b{}([^\n]*)$")
     for row in (body .. "\\N"):gmatch("(.-)\\N") do
-        local size, str = row:match("^{\\fs([%d.]+)}(.*)$")
+        local size, str = row:match("^{\\fs([%d.]+)[^}]*}(.*)$")
         out[#out + 1] = (tonumber(size) > 35 and "BIG " or "small ") .. str
     end
     return table.concat(out, " | ")
 end
 local function sub_area() return areas["iina-osc-subs"] end
+-- The colour of the row that holds `text`.
+local function tone(text) return sub_overlay.data:match("\\1c&H(%x+)&}" .. text) end
 local function panel_on(saved)
     local file = fresh(saved)
     props["track-list"], props["sub-font-size"] = TRACKS, 34
@@ -800,8 +926,9 @@ assert(sub_overlay.shown == false, "a panel without a cue")
 cue("Ala ma kota\nZosia ma psa", "Alice has a cat\nSophie has a dog")
 assert(sub_overlay.shown and rows() == "small Ala ma kota | BIG Alice has a cat | small Zosia ma psa | BIG Sophie has a dog",
     "rows: " .. rows())
+assert(tone("Alice") == "FFFFFF" and tone("Ala") == "B4B4B4", "PL is not dimmer than EN: " .. tostring(tone("Ala")))
 -- 34 of 720 in a window 900 high is 42.5, as mpv's own; PL is 0.7 of it.
-assert(sub_overlay.data:find("\\fs42.5}Alice", 1, true) and sub_overlay.data:find("\\fs29.", 1, true),
+assert(sub_overlay.data:find("\\fs42.5\\1c&HFFFFFF&}Alice", 1, true) and sub_overlay.data:find("\\fs29.", 1, true),
     "sizes: " .. sub_overlay.data)
 -- The box holds the text with a margin, its bottom at 0.96 of the window.
 local a = sub_area()
