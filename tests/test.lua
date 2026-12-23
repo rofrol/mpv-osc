@@ -383,14 +383,14 @@ for _, style in ipairs({ "round", "base" }) do
     local function marked()
         return lines() == (style == "round" and 2 or 0) and base() == (style == "base")
     end
-    local function filled() return has("m 572.0 741.5 l 1028.0 741.5") end
+    local function filled() return has("m 572.0 747.5 l 1028.0 747.5") end
     move(at(230, 66))
     assert(marked() and not filled() and red() and coloured() == 1, style .. ": timeline marks, " .. lines() .. " upright")
     if style == "round" then
-        -- From the timeline's top (741.5) down into the panel's rounded corner.
+        -- From the timeline's top (747.5) down into the panel's rounded corner.
         for _, path in ipairs({
-            "m 570.0 741.5 l 571.2 741.5 571.2 777.3 b 570.5 777.0 570.0 776.3 570.0 775.5",
-            "m 1030.0 741.5 l 1028.8 741.5 1028.8 777.3 b 1029.5 777.0 1030.0 776.3 1030.0 775.5" }) do
+            "m 570.0 747.5 l 571.2 747.5 571.2 777.3 b 570.5 777.0 570.0 776.3 570.0 775.5",
+            "m 1030.0 747.5 l 1028.8 747.5 1028.8 777.3 b 1029.5 777.0 1030.0 776.3 1030.0 775.5" }) do
             assert(has(path), "no end line at " .. path)
         end
     end
@@ -425,11 +425,11 @@ local unmarked = drawn()
 move(at(100, 60))
 -- The mark, the hover line, the preview's background and the two end lines.
 assert(drawn() == unmarked + 5, "chapter marks: " .. drawn() - unmarked)
--- Halfway along the timeline, from its top edge (y 741.5) down.
-assert(has("m 799.2 741.5 l 800.8 741.5") and has("l 800.8 750.5"), "uosc mark not inside the timeline")
+-- Halfway along the timeline, from its top edge (y 747.5) down.
+assert(has("m 799.2 747.5 l 800.8 747.5") and has("l 800.8 756.5"), "uosc mark not inside the timeline")
 -- They stay while a seek drag leaves the timeline.
 down(); overlay.data = ""; move(at(130, 8))
-assert(has("m 799.2 741.5 l 800.8 741.5"), "marks gone during a seek drag")
+assert(has("m 799.2 747.5 l 800.8 747.5"), "marks gone during a seek drag")
 up()
 
 -- The panel is dragged by its background.

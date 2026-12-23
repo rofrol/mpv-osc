@@ -33,7 +33,7 @@ if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_dur
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
 local PANEL_W, PANEL_H = 460, 79
-local TIMELINE_H = 36
+local TIMELINE_H = 30
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
