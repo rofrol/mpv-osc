@@ -41,7 +41,6 @@ local state = {
     -- Panel centre as a fraction of the window, so it survives resizes.
     pos = { x = 0.5, y = 0.82 },
     chapters = false, -- chapter marks on the timeline, off until asked for
-    line = 1, -- the variant of LINES, a trial until one is chosen
     bar = { x = 0.97, y = 0.45 }, -- the vertical slider's centre, likewise
     dragged = false, -- the last finished press moved the panel
     press = nil,  -- nil, or { kind = "drag" | "seek" | "vvolume" | "button", ... }
@@ -167,7 +166,6 @@ local function layout()
         -- that turns on both.
         above = box(117, 10, 30, 16), below = box(117, 26, 30, 16),
         audio = button(312), chapters = button(348), list = button(384), full = button(420),
-        line = box(150, 10, 20, 32), -- the trial's switch
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
     }
@@ -177,10 +175,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
--- How the red line and the line along the bottom act on each other.
-local LINES = { "A", "B", "B2", "C", "D", "E", "F" }
-
-local BUTTONS = { "line", "vmute", "play", "dual", "below", "above", "audio", "subs", "subs2", "chapters", "list", "full", "prev", "next" }
+local BUTTONS = { "vmute", "play", "dual", "below", "above", "audio", "subs", "subs2", "chapters", "list", "full", "prev", "next" }
 -- The vertical slider is drawn over the panel, so it comes first.
 local function hit(l, x, y)
     if inside(l.bar, x, y) then
@@ -535,7 +530,6 @@ local TIPS = {
     below = function() return language("below") .. " subtitles at the bottom" end,
     above = function() return language("above") .. " subtitles at the top" end,
     prev = function() return "Previous file" end,
-    line = function() return "Timeline variant " .. LINES[state.line] .. ", click for the next" end,
     chapters = function() return state.chapters and "Hide chapter marks" or "Show chapter marks" end,
     list = function() return "Playlist" end,
     next = function() return "Next file" end,
@@ -599,7 +593,6 @@ local function draw_panel(out, l)
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
     -- Grey while the chapter marks are off, as a language that does not show.
     icon(out, state.chapters and WHITE or "808080", padded(l.chapters, 5 * s), ICONS.chapters)
-    text(out, (l.line.x0 + l.line.x1) / 2, (l.line.y0 + l.line.y1) / 2, 13 * s, WHITE, LINES[state.line])
     -- A language's button is white while its subtitles are shown, else grey.
     for _, name in ipairs({ "below", "above" }) do
         local b = l[name]
@@ -615,50 +608,18 @@ local function draw_panel(out, l)
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
     -- A line along the bottom shows where the timeline starts and ends, a little
     -- brighter than the background under an icon.
-    local shows, variant = state.visible and at_seek, LINES[state.line]
-    local top = tl.y1 - 4 * s
-    local function grey(x0, x1, alpha)
-        if x1 > x0 then rect(out, WHITE, alpha or 185, x0, top, x1, tl.y1, 2 * s) end
-    end
-    -- Red on the grey line, `half` to each side of the position.
-    local function tint(alpha, half)
-        rect(out, LINE_COLOR, alpha, math.max(tl.x0, x - half), top, math.min(tl.x1, x + half), tl.y1, 2 * s)
-    end
-    -- The position line, which lies over the grey one and reaches the bottom.
-    local function red()
-        rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
-            clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
-    end
-    if not shows then
-        red()
-    elseif variant == "E" then -- the grey shows through the red
-        red(); grey(tl.x0, tl.x1, 150)
-    elseif variant == "F" then -- the grey parts before the red
-        grey(tl.x0, x - 5 * s); grey(x + 5 * s, tl.x1); red()
-    else
-        grey(tl.x0, tl.x1)
-        if variant == "B" then
-            for i = 8, 1, -1 do tint(238, 2.6 * i * s) end
-        elseif variant == "B2" then
-            -- One blurred patch, cut to the grey line: no steps in the colour.
-            out[#out + 1] = string.format(
-                "{\\an7\\pos(0,0)\\clip(%d,%d,%d,%d)\\bord0\\shad0\\blur%.1f\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
-                tl.x0, math.floor(top), math.ceil(tl.x1), math.ceil(tl.y1), 9 * s, LINE_COLOR, faded(40),
-                rounded_path(x - 16 * s, top - 6 * s, x + 16 * s, tl.y1 + 6 * s))
-        elseif variant == "C" then -- the part already played
-            rect(out, LINE_COLOR, 70, tl.x0, top, x, tl.y1, 2 * s)
+    -- A line along the bottom shows where the timeline starts and ends, a little
+    -- brighter than the background under an icon. It parts before the red line.
+    if state.visible and at_seek then
+        local function grey(x0, x1)
+            if x1 > x0 then rect(out, WHITE, 185, x0, tl.y1 - 4 * s, x1, tl.y1, 2 * s) end
         end
-        red()
-        if variant == "D" then -- the line widens into the grey one
-            shape(out, LINE_COLOR, 0, 0, 0, function()
-                local y = tl.y1
-                return string.format(
-                    "m %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
-                    x - s, y - 14 * s, x + s, y - 14 * s, x + s, top, x + s, top, x + 9 * s, y,
-                    x - 9 * s, y, x - s, top, x - s, top, x - s, y - 14 * s)
-            end)
-        end
+        grey(tl.x0, x - 5 * s)
+        grey(x + 5 * s, tl.x1)
     end
+    -- The position line reaches the panel's bottom, through the gap.
+    rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
+        clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
@@ -797,7 +758,6 @@ local ACTIONS = {
     subs = function() mp.commandv("script-binding", "select/select-sid") end,
     subs2 = function() mp.commandv("script-binding", "select/select-secondary-sid") end,
     list = function() mp.commandv("script-binding", "select/select-playlist") end,
-    line = function() state.line = state.line % #LINES + 1 end,
     chapters = function()
         state.chapters = not state.chapters
         save_state("chapters")
