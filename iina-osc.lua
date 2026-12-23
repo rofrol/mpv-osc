@@ -622,7 +622,9 @@ local function apply_press(l)
     if press.kind == "drag" then
         drag_to(l, m.x, m.y)
     elseif press.kind == "seek" then
-        mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+keyframes")
+        -- Exact: a file may have a keyframe only at its start, to which a
+        -- keyframe seek would go back.
+        mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+exact")
     elseif press.kind == "volume" then
         mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * fraction(l.volume, m.x))
     end
