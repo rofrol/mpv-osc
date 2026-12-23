@@ -301,10 +301,10 @@ local function icon_set()
         return stroke(1.5, p)
     end
 
-    -- An arrow in the frame's line: its head's two sides meet at the tip (x, y),
-    -- and its shaft comes from the tail, `dx` and `dy` away.
+    -- An arrow: its head's two sides meet at the tip (x, y), and its shaft comes
+    -- from the tail, `dx` and `dy` away.
     local function arrow(x, y, dx, dy)
-        return join(stroke(1.5, { x + dx, y, x, y, x, y + dy }), stroke(1.5, { x, y, x + dx, y + dy }))
+        return join(line({ x + dx, y, x, y, x, y + dy }), line({ x, y, x + dx, y + dy }))
     end
 
     local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
@@ -320,10 +320,9 @@ local function icon_set()
         subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
-        -- A screen with two arrows: outwards to enter fullscreen, inwards to
-        -- leave it.
-        full = join(frame(), arrow(7, 7, 4, 4), arrow(17, 17, -4, -4)),
-        unfull = join(frame(), arrow(10.8, 10.8, -4, -4), arrow(13.2, 13.2, 4, 4)),
+        -- Two arrows: outwards to enter fullscreen, inwards to leave it.
+        full = join(arrow(3, 3, 7, 7), arrow(21, 21, -7, -7)),
+        unfull = join(arrow(10, 10, -7, -7), arrow(14, 14, 7, 7)),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
     }

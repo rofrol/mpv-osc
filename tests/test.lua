@@ -321,19 +321,19 @@ move(at(24, 24))
 assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
 assert(has("m 587.6 716.2"), "icons have rounded corners")
--- The frames of the two subtitle icons and of the fullscreen one are of one
--- size, curved from 1.8 before their corners: the top edge (y 2 of the grid) of
--- each ends at x 19.45. Their buttons' icons start at x 707, 743 and 995, all at
--- y 713.5.
-for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" }, { "1012.8", "1015.2" } }) do
+-- The frames of the two subtitle icons are of one size, curved from 1.8 before
+-- their corners: the top edge (y 2 of the grid) of each ends at x 19.45. Their
+-- buttons' icons start at x 707 and 743, y 713.5.
+for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
--- The fullscreen icon shows the state: the arrows' tips are near its corners
--- (the point of (6.25,6.25)) outside fullscreen, and near its middle (the point
--- of (11.55,11.55)) in it. It changes with the property, without the pointer.
-local function outwards() return has("1000.7 719.2") and not has("1005.6 724.1") end
-local function inwards() return has("1005.6 724.1") and not has("1000.7 719.2") end
+-- The fullscreen icon (from x 995), two arrows without a frame, shows the state:
+-- their tips reach its corners (the point of (2,2) of the grid) outside
+-- fullscreen, and near its middle (the point of (11,11)) in it. It changes with
+-- the property, without the pointer.
+local function outwards() return has("996.8 715.3") and not has("1005.1 723.6") end
+local function inwards() return has("1005.1 723.6") and not has("996.8 715.3") end
 assert(outwards(), "arrows do not point outwards")
 props.fullscreen = true
 observers.fullscreen("fullscreen", true)
