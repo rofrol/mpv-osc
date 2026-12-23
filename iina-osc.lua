@@ -28,6 +28,7 @@ if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_dur
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
 local PANEL_W, PANEL_H = 460, 79
+local UOSC_TIMELINE_H = 36
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
@@ -137,10 +138,10 @@ local function layout()
     -- Both looks have the same panel and style button, so that the button stays
     -- under the pointer after a switch.
     local style = box(132, 14, 24, 24)
-    local time_left, seek, time_right = box(12, 51, 62, 16), box(80, 51, 300, 16), box(386, 51, 62, 16)
 
     if opts.style == "uosc" then
         local function button(ux) return box(ux, 10, 32, 32) end
+        local timeline = box(0, PANEL_H - UOSC_TIMELINE_H, PANEL_W, UOSC_TIMELINE_H)
         return {
             w = w, h = h, s = s,
             panel = box(0, 0, PANEL_W, PANEL_H),
@@ -148,7 +149,7 @@ local function layout()
             style = style,
             subs = button(168), subs2 = button(204), audio = button(240),
             prev = button(312), list = button(348), next = button(384), full = button(420),
-            time_left = time_left, seek = seek, time_right = time_right,
+            timeline = timeline, seek = timeline,
         }
     end
 
@@ -166,7 +167,9 @@ local function layout()
         subs2 = box(370, 14, 24, 24),
         list = box(398, 14, 24, 24),
         full = box(426, 14, 24, 24),
-        time_left = time_left, seek = seek, time_right = time_right,
+        time_left = box(12, 51, 62, 16),
+        seek = box(80, 51, 300, 16),
+        time_right = box(386, 51, 62, 16),
     }
 end
 
@@ -441,25 +444,48 @@ local function draw_style_tip(out, l)
     text(out, cx, top + height / 2, 12 * s, WHITE, label)
 end
 
--- A thin bar filled up to `value`; returns a function that draws its knob.
-local function slider(out, s, box, value, knob_w, knob_h)
-    local cy = (box.y0 + box.y1) / 2
-    local x = box.x0 + (box.x1 - box.x0) * value
-    rect(out, DARK, 0, box.x0, cy - 2 * s, box.x1, cy + 2 * s, 2 * s)
-    rect(out, GREY, 0, box.x0, cy - 2 * s, x, cy + 2 * s, 2 * s)
-    return x, cy, function()
-        rect(out, WHITE, 0, x - knob_w * s / 2, cy - knob_h * s / 2,
-            x + knob_w * s / 2, cy + knob_h * s / 2, math.min(knob_w, knob_h) * s / 2)
-    end
-end
-
--- The seek bar and the two times, the same in both looks.
-local function draw_timeline(out, l)
+local function draw_iina(out, l)
     local s = l.s
+    local p = l.panel
+    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 16 * s)
+    outline(out, WHITE, 215, p, 16 * s, 0.7 * s)
+    local hovered = draw_highlight(out, l, 7)
     local m, press = state.mouse, state.press
+
+    local muted = mp.get_property_bool("mute", false)
+    icon(out, LIGHT, padded(l.mute, 3 * s), muted and ICONS.muted or ICONS.speaker)
+
+    local function slider(box, value, knob_w, knob_h)
+        local cy = (box.y0 + box.y1) / 2
+        local x = box.x0 + (box.x1 - box.x0) * value
+        rect(out, DARK, 0, box.x0, cy - 2 * s, box.x1, cy + 2 * s, 2 * s)
+        rect(out, GREY, 0, box.x0, cy - 2 * s, x, cy + 2 * s, 2 * s)
+        return x, cy, function()
+            rect(out, WHITE, 0, x - knob_w * s / 2, cy - knob_h * s / 2,
+                x + knob_w * s / 2, cy + knob_h * s / 2, math.min(knob_w, knob_h) * s / 2)
+        end
+    end
+
+    local volume_max = mp.get_property_number("volume-max", 100)
+    local volume = mp.get_property_number("volume", 0)
+    local _, _, volume_knob = slider(l.volume, clamp(volume / volume_max, 0, 1), 12, 9)
+    volume_knob()
+
+    for _, name in ipairs({ "back", "forward" }) do
+        local b = l[name]
+        icon(out, LIGHT, padded(b, 4 * s), ICONS[name])
+        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 1.5 * s, 11 * s, LIGHT,
+            string.format("%g", opts.seek_step))
+    end
+    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    for _, name in ipairs({ "style", "audio", "subs", "subs2", "list", "full" }) do
+        icon(out, LIGHT, padded(l[name], 3 * s), ICONS[name])
+    end
+    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
+
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
-    local _, cy, seek_knob = slider(out, s, l.seek, duration > 0 and clamp(time / duration, 0, 1) or 0, 4, 14)
+    local _, cy, seek_knob = slider(l.seek, duration > 0 and clamp(time / duration, 0, 1) or 0, 4, 14)
     -- Chapter marks show only while the pointer is at the seek bar, so that a
     -- film with many of them keeps a smooth bar.
     local at_seek
@@ -477,45 +503,17 @@ local function draw_timeline(out, l)
     local right = state.remaining and ("-" .. format_time(duration - time)) or format_time(duration)
     text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 15 * s, LIGHT, format_time(time))
     text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 15 * s, LIGHT, right)
-end
-
-local function draw_iina(out, l)
-    local s = l.s
-    local p = l.panel
-    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 16 * s)
-    outline(out, WHITE, 215, p, 16 * s, 0.7 * s)
-    local hovered = draw_highlight(out, l, 7)
-
-    local muted = mp.get_property_bool("mute", false)
-    icon(out, LIGHT, padded(l.mute, 3 * s), muted and ICONS.muted or ICONS.speaker)
-
-    local volume_max = mp.get_property_number("volume-max", 100)
-    local volume = mp.get_property_number("volume", 0)
-    local _, _, volume_knob = slider(out, s, l.volume, clamp(volume / volume_max, 0, 1), 12, 9)
-    volume_knob()
-
-    for _, name in ipairs({ "back", "forward" }) do
-        local b = l[name]
-        icon(out, LIGHT, padded(b, 4 * s), ICONS[name])
-        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 1.5 * s, 11 * s, LIGHT,
-            string.format("%g", opts.seek_step))
-    end
-    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    for _, name in ipairs({ "style", "audio", "subs", "subs2", "list", "full" }) do
-        icon(out, LIGHT, padded(l[name], 3 * s), ICONS[name])
-    end
-    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
-
-    draw_timeline(out, l)
 
     return hovered
 end
 
--- uosc's look: flat black, small corners, plain white icons.
+-- uosc's look: flat black, small corners, a tall timeline with a thin position
+-- line.
 local function draw_uosc(out, l)
     local s = l.s
-    local p, v = l.panel, l.volume
+    local p, tl, v = l.panel, l.timeline, l.volume
     rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
+    rect(out, "000000", opts.bg_alpha, tl.x0, tl.y0, tl.x1, tl.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
@@ -531,7 +529,29 @@ local function draw_uosc(out, l)
     rect(out, DARK, 0, v.x0, v.y0, v.x1, v.y1, 4 * s)
     if level > 0 then rect(out, WHITE, 0, v.x0, v.y0, v.x0 + (v.x1 - v.x0) * level, v.y1, 4 * s) end
 
-    draw_timeline(out, l)
+    local time = mp.get_property_number("time-pos", 0)
+    local duration = mp.get_property_number("duration", 0)
+    local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
+    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
+    local m = state.mouse
+    if state.visible and m.hover and inside(tl, m.x, m.y) then
+        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
+    end
+    -- Chapter marks: short lines inside the timeline, only with the pointer at it.
+    local press, at_seek = state.press
+    if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
+    if state.visible and at_seek and duration > 0 then
+        for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
+            if c.time > 0 and c.time < duration then
+                local cx = tl.x0 + (tl.x1 - tl.x0) * c.time / duration
+                rect(out, GREY, 0, cx - 0.8 * s, tl.y0, cx + 0.8 * s, tl.y0 + 9 * s)
+            end
+        end
+    end
+    local cy = (tl.y0 + tl.y1) / 2
+    text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
+    text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
+        duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
 
     return hovered
 end

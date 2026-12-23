@@ -61,9 +61,9 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 The palette button switches between the two looks; the choice is remembered and
 wins over the `style` option. Without a choice, `style=uosc` in the options, or
 `--script-opts=iina-osc-style=uosc`, picks the uosc one. Both are the same
-floating panel with the same behaviour and timeline. The uosc one has flat
-corners, plain white icons, a block volume bar, and previous and next buttons in
-place of the 10 s arrows. It borrows only the look of uosc.
+floating panel with the same behaviour. The uosc one has flat corners, a tall
+timeline with a thin position line, chapter marks inside it, and previous and next
+buttons in place of the 10 s arrows. It borrows only the look of uosc.
 
 ## Use
 
@@ -73,7 +73,8 @@ place of the 10 s arrows. It borrows only the look of uosc.
 - The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the volume
   slider.
-- Click the right-hand time to switch between duration and remaining time.
+- In the IINA look, click the right-hand time to switch between duration and
+  remaining time; the uosc look shows the remaining time.
 - The right-hand buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
 
