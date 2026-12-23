@@ -1,8 +1,7 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners, sharp
--- icons and rounded icon frames. Under the pointer the timeline shows where it
--- starts and ends: "round" with upright lines at its ends, "base" with a faint
--- line along its bottom.
+-- icons and rounded icon frames. Under the pointer the timeline shows a faint
+-- line along its bottom, from where it starts to where it ends.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -11,7 +10,6 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "round",    -- "round" or "base"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -19,12 +17,6 @@ local opts = {
     fade_duration = 0.2, -- seconds of the fade-out, 0 to hide at once (UI animation)
 }
 options.read_options(opts, "iina-osc")
--- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { round = "base", base = "round" }
-if not NEXT_STYLE[opts.style] then
-    msg.warn("unknown style '" .. tostring(opts.style) .. "', using round")
-    opts.style = "round"
-end
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
 if not (opts.seek_step > 0) then opts.seek_step = 10 end
@@ -76,16 +68,10 @@ local function read_state(path)
     return type(data) == "table" and data or {}
 end
 
-local function saved_style(data)
-    if data and NEXT_STYLE[data.style] then return data.style end
-    return nil
-end
-
 local function load_position()
     local path = state_path()
     local data = read_state(path)
     if not data then return end
-    opts.style = saved_style(data) or opts.style
     if type(data.x) == "number" and type(data.y) == "number" then
         state.pos = { x = clamp(data.x, 0, 1), y = clamp(data.y, 0, 1) }
     else
@@ -93,15 +79,9 @@ local function load_position()
     end
 end
 
--- Writes only what was just changed: the style, given by the button that picks
--- one, or else the position. The other stays as in the file, where another
--- player may have changed it.
-local function save_state(style)
+local function save_position()
     local path = state_path()
     if not path then return end
-    local data, pos = read_state(path), state.pos
-    if style and data and type(data.x) == "number" and type(data.y) == "number" then pos = data end
-    style = style or saved_style(data)
     local tmp = path .. ".tmp"
     local file, err = io.open(tmp, "w")
     if not file then
@@ -111,13 +91,13 @@ local function save_state(style)
         file, err = io.open(tmp, "w")
     end
     if not file then
-        msg.warn("cannot save the panel state: " .. tostring(err))
+        msg.warn("cannot save the panel position: " .. tostring(err))
         return
     end
-    local ok = file:write(utils.format_json({ x = pos.x, y = pos.y, style = style }))
+    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y }))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
-    if not ok then msg.warn("cannot save the panel state: " .. tostring(err)) end
+    if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
 end
 
 ---------------------------------------------------------------------------
@@ -147,8 +127,7 @@ local function layout()
         -- 14 between icons; the slider has no padding, so 9 on its sides
         -- leaves 14 there too.
         play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-        style = button(132),
-        subs = button(168), subs2 = button(204), audio = button(240),
+        subs = button(132), subs2 = button(168), audio = button(204),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
     }
@@ -158,7 +137,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "play", "audio", "subs", "subs2", "list", "full", "prev", "next", "style" }
+local BUTTONS = { "mute", "play", "audio", "subs", "subs2", "list", "full", "prev", "next" }
 local SLIDERS = { "seek", "volume" }
 
 local function hit(l, x, y)
@@ -339,9 +318,6 @@ local function icon_set()
             line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
-        -- A painter's palette, the style switch: its edge and four paints.
-        style = join(frame(), stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
-            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
     }
 end
 
@@ -455,19 +431,6 @@ local function draw_highlight(out, l)
             rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
-    return hovered
-end
-
--- Names the style in use, above the style button where there is room.
-local function draw_style_tip(out, l)
-    local s, b = l.s, l.style
-    local label = "Style: " .. opts.style
-    local half, height = 44 * s, 18 * s
-    local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
-    local top = l.panel.y0 - height - 4 * s
-    if top < 0 then top = l.panel.y1 + 4 * s end
-    rect(out, BLACK, 0, cx - half, top, cx + half, top + height, 2 * s)
-    text(out, cx, top + height / 2, 12 * s, WHITE, label)
 end
 
 -- uosc's look: flat black, small corners, a tall timeline with a thin position
@@ -476,14 +439,14 @@ local function draw_panel(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.seek, l.volume
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
-    local hovered = draw_highlight(out, l)
+    draw_highlight(out, l)
 
     local function button(name, path)
         icon(out, WHITE, padded(l[name], 5 * s), path)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full", "style" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         button(name, ICONS[name])
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
@@ -518,23 +481,10 @@ local function draw_panel(out, l)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-    -- Where the timeline starts and ends. "round" marks each end with an upright
-    -- line on the panel's edge, whose bottom is the part of the panel's rounded
-    -- corner within the line; "base" draws one line along the bottom, a little
+    -- A line along the bottom shows where the timeline starts and ends, a little
     -- brighter than the background under an icon.
     if state.visible and at_seek then
-        if opts.style == "base" then
-            rect(out, WHITE, 185, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
-        else
-            for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
-                local x, dx, y = e[1], e[2], tl.y1
-                shape(out, WHITE, 160, 0, 0, function()
-                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
-                        x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
-                        x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
-                end)
-            end
-        end
+        rect(out, WHITE, 185, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
     if state.visible and at_seek and duration > 0 then
@@ -549,8 +499,6 @@ local function draw_panel(out, l)
     text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
     text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
         duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
-
-    return hovered
 end
 
 local function render()
@@ -575,10 +523,9 @@ local function render()
     end
 
     local out = {}
-    local hovered = draw_panel(out, l)
+    draw_panel(out, l)
 
     if state.visible then draw_preview(out, l) else clear_thumb() end
-    if hovered == "style" then draw_style_tip(out, l) end
 
     overlay.res_x, overlay.res_y = l.w, l.h
     overlay.data = table.concat(out, "\n")
@@ -598,10 +545,6 @@ local ACTIONS = {
     full = function() mp.commandv("cycle", "fullscreen") end,
     prev = function() mp.commandv("playlist-prev") end,
     next = function() mp.commandv("playlist-next") end,
-    style = function()
-        opts.style = NEXT_STYLE[opts.style]
-        save_state(opts.style)
-    end,
 }
 
 local function drag_to(l, x, y)
@@ -651,7 +594,7 @@ local function finish_press(canceled)
     state.press = nil
     if press and l then
         if press.kind == "drag" and press.moved then
-            save_state()
+            save_position()
         elseif press.kind == "seek" then
             mp.commandv("seek", 100 * fraction(l.seek, state.mouse.x), "absolute-percent+exact")
         elseif press.kind == "button" and hit(l, state.mouse.x, state.mouse.y) == press.name then
@@ -697,7 +640,7 @@ local function on_double()
     if l and not state.dragged and hit(l, state.mouse.x, state.mouse.y) == "panel" then
         state.press = nil -- the second click has already started a drag
         state.pos = { x = 0.5, y = 0.82 }
-        save_state()
+        save_position()
         render()
     end
 end
