@@ -74,6 +74,9 @@ ends.
   while the pointer is at the timeline. They are off at first, the button grey,
   and the choice is remembered. With two mpv windows open, each saves only what
   was changed in it: the panel's place, the slider's place or this choice.
+- A trial: the letter beside the previous button switches how the red line and
+  the line along the bottom act on each other (A, B, B2, C, D, E, F). It starts
+  at A in every new window.
 - The mouse wheel seeks over the timeline and changes volume over the
   vertical slider.
 - The large button in the middle plays and pauses; the arrows beside it go to the previous and next

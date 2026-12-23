@@ -756,4 +756,28 @@ expect("a panel reset", function() move(at(4, 4)); down(); key("MBTN_LEFT_DBL");
 expect("a slider reset", function() move(at(130, 8)); move(1536, 330); down(); key("MBTN_LEFT_DBL"); up() end,
     '{"x":0.100000,"y":0.200000,"vx":0.970000,"vy":0.450000,"chapters":true}')
 
+-- The trial's button goes through the timeline variants; each draws its own
+-- lines under the pointer.
+fresh()
+local seen = {}
+for i, name in ipairs({ "A", "B", "B2", "C", "D", "E", "F" }) do
+    move(at(160, 26))
+    assert(has("}Timeline variant " .. name .. ", click"), "variant " .. i .. " is not " .. name)
+    move(at(230, 66))
+    local lines = {}
+    for l in overlay.data:gmatch("[^\n]+") do
+        assert(not l:find("nan", 1, true), "variant " .. name .. " broken: " .. l)
+        -- What reaches the line along the bottom, y 773.5 and lower.
+        if l:find("777.5", 1, true) or l:find("773.5", 1, true) or l:find("\\clip", 1, true) then
+            lines[#lines + 1] = l
+        end
+    end
+    local key = table.concat(lines)
+    assert(#lines > 0 and not seen[key], "variant " .. name .. " looks like " .. tostring(seen[key]))
+    seen[key] = name
+    move(at(160, 26)); click(at(160, 26))
+end
+move(at(160, 26))
+assert(has("}Timeline variant A, click"), "the variants do not come round")
+
 print("ok")
