@@ -1,5 +1,6 @@
--- A draggable on-screen controller for mpv, with thumbfast support, in two
--- looks: "iina" and "uosc", after https://github.com/tomasklaen/uosc.
+-- A draggable on-screen controller for mpv, with thumbfast support, in three
+-- looks: "iina", "uosc", after https://github.com/tomasklaen/uosc, and
+-- "square", the uosc one with no rounded corners.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -8,7 +9,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "iina",     -- "iina" or "uosc"
+    style = "iina",     -- "iina", "uosc" or "square"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds for the rewind and forward buttons
@@ -16,7 +17,10 @@ local opts = {
     fade_duration = 0.2, -- seconds of the fade-out, 0 to hide at once (UI animation)
 }
 options.read_options(opts, "iina-osc")
-if opts.style ~= "iina" and opts.style ~= "uosc" then
+-- The looks, in the order the style button goes through them.
+local NEXT_STYLE = { iina = "uosc", uosc = "square", square = "iina" }
+local STYLE_NAME = { iina = "IINA", uosc = "uosc", square = "square" }
+if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using iina")
     opts.style = "iina"
 end
@@ -73,7 +77,7 @@ local function read_state(path)
 end
 
 local function saved_style(data)
-    if data and (data.style == "iina" or data.style == "uosc") then return data.style end
+    if data and NEXT_STYLE[data.style] then return data.style end
     return nil
 end
 
@@ -139,7 +143,7 @@ local function layout()
     -- under the pointer after a switch.
     local style = box(132, 14, 24, 24)
 
-    if opts.style == "uosc" then
+    if opts.style ~= "iina" then
         local function button(ux) return box(ux, 10, 32, 32) end
         local timeline = box(0, PANEL_H - UOSC_TIMELINE_H, PANEL_W, UOSC_TIMELINE_H)
         return {
@@ -214,6 +218,7 @@ local function shape(out, color, alpha, x, y, path)
 end
 
 local function rounded_path(x0, y0, x1, y1, r)
+    if opts.style == "square" then r = 0 end
     r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
     local k = r * 0.45 -- distance of the Bezier control points from the corner
     return string.format(
@@ -282,6 +287,57 @@ local function stroke(width, p)
     return table.concat(parts, " ")
 end
 
+-- The same line with square ends and pointed (miter) joints. The path is closed
+-- when it ends where it starts.
+local function sharp_stroke(width, p)
+    local half, parts, segments = width / 2, {}, {}
+    local closed = #p > 4 and math.abs(p[1] - p[#p - 1]) < 0.01 and math.abs(p[2] - p[#p]) < 0.01
+    for i = 1, #p - 3, 2 do
+        local x0, y0, x1, y1 = p[i], p[i + 1], p[i + 2], p[i + 3]
+        local length = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+        -- A dot is a square; arcs that meet repeat a point, which is skipped.
+        if length > 0.01 or #p == 4 then
+            local dx, dy = 1, 0
+            if length > 0.01 then dx, dy = (x1 - x0) / length, (y1 - y0) / length end
+            segments[#segments + 1] = { x0, y0, x1, y1, dx, dy }
+        end
+    end
+    -- Clockwise like every other subpath, so that overlaps merge.
+    local function add(q)
+        local area = 0
+        for i = 1, #q, 2 do
+            local j = i + 2 > #q and 1 or i + 2
+            area = area + q[i] * q[j + 1] - q[j] * q[i + 1]
+        end
+        local points = {}
+        for i = 1, #q, 2 do
+            local k = area < 0 and #q - i or i
+            points[#points + 1] = point(q[k], q[k + 1])
+        end
+        parts[#parts + 1] = "m " .. points[1] .. " l " .. table.concat(points, " ", 2)
+    end
+    for n, g in ipairs(segments) do
+        local x0, y0, x1, y1, dx, dy = unpack(g)
+        if not closed and n == 1 then x0, y0 = x0 - dx * half, y0 - dy * half end
+        if not closed and n == #segments then x1, y1 = x1 + dx * half, y1 + dy * half end
+        local nx, ny = -dy * half, dx * half
+        add({ x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny })
+        local after = segments[n + 1] or (closed and segments[1])
+        if after then
+            local ex, ey = after[5], after[6]
+            local turn = dx * ey - dy * ex
+            if math.abs(turn) > 0.01 then
+                local side = turn > 0 and -1 or 1
+                local ax, ay = g[3] - dy * half * side, g[4] + dx * half * side
+                local bx, by = g[3] - ey * half * side, g[4] + ex * half * side
+                local reach = ((bx - ax) * ey - (by - ay) * ex) / turn
+                add({ g[3], g[4], ax, ay, ax + dx * reach, ay + dy * reach, bx, by })
+            end
+        end
+    end
+    return table.concat(parts, " ")
+end
+
 -- Points of an arc, angles in degrees clockwise from the right.
 local function arc(cx, cy, r, from, to)
     local p, steps = {}, math.ceil(math.abs(to - from) / 15)
@@ -294,51 +350,60 @@ end
 
 local function join(...) return table.concat({ ... }, " ") end
 
--- One line weight and one corner radius for every icon; only play, pause and
--- the speaker's body are filled.
-local LINE, CORNER = 2, 1.5
+-- One line weight for every icon; only play, pause and the speaker's body are
+-- filled. `square` leaves no corner or line end rounded.
+local function icon_set(square)
+    local LINE, CORNER = 2, square and 0 or 1.5
+    local stroke = square and sharp_stroke or stroke
+    local function line(p) return stroke(LINE, p) end
 
-local function line(p) return stroke(LINE, p) end
-
--- A screen-like frame with rounded corners.
-local function frame(x0, y0, x1, y1, r)
-    local p = {}
-    for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
-        { x0 + r, y1 - r, 90 } }) do
-        for _, v in ipairs(arc(c[1], c[2], r, c[3], c[3] + 90)) do p[#p + 1] = v end
+    -- A screen-like frame.
+    local function frame(x0, y0, x1, y1, r)
+        if square then return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
+        local p = {}
+        for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
+            { x0 + r, y1 - r, 90 } }) do
+            for _, v in ipairs(arc(c[1], c[2], r, c[3], c[3] + 90)) do p[#p + 1] = v end
+        end
+        p[#p + 1], p[#p + 2] = p[1], p[2]
+        return line(p)
     end
-    p[#p + 1], p[#p + 2] = p[1], p[2]
-    return line(p)
+
+    local SPEAKER = polygon(CORNER, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
+    -- A circle open at the top with an arrow head; the seek step is written inside.
+    local FORWARD = join(line(arc(12, 13, 9.5, -35, 270)), polygon(CORNER, { 11, -0.5, 17, 3.5, 11, 7.5 }))
+    -- Mirrored, so its subpaths all run the other way together.
+    local BACK = FORWARD:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y) return point(24 - x, y) end)
+
+    return {
+        play = polygon(CORNER, { 6, 3, 21, 12, 6, 21 }),
+        pause = join(polygon(CORNER, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(CORNER, { 14, 3, 19, 3, 19, 21, 14, 21 })),
+        back = BACK,
+        forward = FORWARD,
+        speaker = join(SPEAKER, line(arc(11, 12, 5.5, -45, 45)), line(arc(11, 12, 10, -48, 48))),
+        muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
+        audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
+            line({ 20, 8, 20, 16 })),
+        subs = join(frame(2, 4, 22, 20, 4), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
+        -- The second subtitle track: an empty frame with "2" written inside.
+        subs2 = frame(2, 4, 22, 20, 4),
+        list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
+            line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
+        full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
+            line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
+        prev = line({ 15, 5, 8, 12, 15, 19 }),
+        next = line({ 9, 5, 16, 12, 9, 19 }),
+        -- A painter's palette: the style switch.
+        style = join(square and frame(2, 2, 22, 22, 0) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
+            stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
+    }
 end
 
-local SPEAKER = polygon(CORNER, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
--- A circle open at the top with an arrow head; the seek step is written inside.
-local FORWARD = join(line(arc(12, 13, 9.5, -35, 270)), polygon(CORNER, { 11, -0.5, 17, 3.5, 11, 7.5 }))
--- Mirrored, so its subpaths all run the other way together.
-local BACK = FORWARD:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y) return point(24 - x, y) end)
+local ICON_SETS = { round = icon_set(false), square = icon_set(true) }
 
-local ICONS = {
-    play = polygon(CORNER, { 6, 3, 21, 12, 6, 21 }),
-    pause = join(polygon(CORNER, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(CORNER, { 14, 3, 19, 3, 19, 21, 14, 21 })),
-    back = BACK,
-    forward = FORWARD,
-    speaker = join(SPEAKER, line(arc(11, 12, 5.5, -45, 45)), line(arc(11, 12, 10, -48, 48))),
-    muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
-    audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
-        line({ 20, 8, 20, 16 })),
-    subs = join(frame(2, 4, 22, 20, 4), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
-    -- The second subtitle track: an empty frame with "2" written inside.
-    subs2 = frame(2, 4, 22, 20, 4),
-    list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
-        line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
-    full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
-        line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
-    prev = line({ 15, 5, 8, 12, 15, 19 }),
-    next = line({ 9, 5, 16, 12, 9, 19 }),
-    -- A painter's palette: the style switch.
-    style = join(line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
-        stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
-}
+local function icons()
+    return opts.style == "square" and ICON_SETS.square or ICON_SETS.round
+end
 
 -- Scales an icon's 24x24 grid into `box`.
 local function icon(out, color, box, path)
@@ -451,7 +516,7 @@ end
 -- Says what the style button does, above it where there is room.
 local function draw_style_tip(out, l)
     local s, b = l.s, l.style
-    local label = opts.style == "iina" and "Switch to uosc style" or "Switch to IINA style"
+    local label = "Switch to " .. STYLE_NAME[NEXT_STYLE[opts.style]] .. " style"
     local half, height = 64 * s, 18 * s
     local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
     local top = l.panel.y0 - height - 4 * s
@@ -469,7 +534,7 @@ local function draw_iina(out, l)
     local m, press = state.mouse, state.press
 
     local muted = mp.get_property_bool("mute", false)
-    icon(out, LIGHT, padded(l.mute, 3 * s), muted and ICONS.muted or ICONS.speaker)
+    icon(out, LIGHT, padded(l.mute, 3 * s), muted and icons().muted or icons().speaker)
 
     local function slider(box, value, knob_w, knob_h)
         local cy = (box.y0 + box.y1) / 2
@@ -489,13 +554,13 @@ local function draw_iina(out, l)
 
     for _, name in ipairs({ "back", "forward" }) do
         local b = l[name]
-        icon(out, LIGHT, padded(b, 4 * s), ICONS[name])
+        icon(out, LIGHT, padded(b, 4 * s), icons()[name])
         text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 1.5 * s, 11 * s, LIGHT,
             string.format("%g", opts.seek_step))
     end
-    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
     for _, name in ipairs({ "style", "audio", "subs", "subs2", "list", "full" }) do
-        icon(out, LIGHT, padded(l[name], 3 * s), ICONS[name])
+        icon(out, LIGHT, padded(l[name], 3 * s), icons()[name])
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
 
@@ -531,12 +596,12 @@ local function draw_uosc(out, l)
     rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
-    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
+    icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and icons().muted or icons().speaker)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
-        icon(out, WHITE, padded(l[name], 5 * s), ICONS[name])
+        icon(out, WHITE, padded(l[name], 5 * s), icons()[name])
     end
-    icon(out, WHITE, padded(l.style, s), ICONS.style)
+    icon(out, WHITE, padded(l.style, s), icons().style)
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
@@ -609,7 +674,7 @@ local function render()
     end
 
     local out = {}
-    local hovered = (opts.style == "uosc" and draw_uosc or draw_iina)(out, l)
+    local hovered = (opts.style == "iina" and draw_iina or draw_uosc)(out, l)
 
     if state.visible then draw_preview(out, l) else clear_thumb() end
     if hovered == "style" then draw_style_tip(out, l) end
@@ -636,7 +701,7 @@ local ACTIONS = {
     prev = function() mp.commandv("playlist-prev") end,
     next = function() mp.commandv("playlist-next") end,
     style = function()
-        opts.style = opts.style == "iina" and "uosc" or "iina"
+        opts.style = NEXT_STYLE[opts.style]
         save_state(opts.style)
     end,
 }
