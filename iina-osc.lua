@@ -145,7 +145,7 @@ local function layout()
         return {
             w = w, h = h, s = s,
             panel = box(0, 0, PANEL_W, PANEL_H),
-            play = button(8), mute = button(44), volume = box(78, 10, 48, 32),
+            play = button(8), mute = button(44), volume = box(78, 14, 48, 24),
             style = style,
             subs = button(168), subs2 = button(204), audio = button(240),
             prev = button(312), list = button(348), next = button(384), full = button(420),
@@ -542,13 +542,15 @@ local function draw_uosc(out, l)
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
     -- The volume is a small timeline: a thin position line over the panel, the
-    -- number at the other end, and a mark at 100% like a chapter's. The faint
-    -- fill shows how far it reaches.
+    -- number at the other end, and a mark at 100% like a chapter's. It is lighter
+    -- than the panel, and lighter still up to the level, so that it does not
+    -- read as a part of the timeline under it.
     local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 232, v.x0, v.y0, v.x1, v.y1, 4 * s)
+    rect(out, WHITE, 210, v.x0, v.y0, v.x1, v.y1, 4 * s)
+    if level > 0 then rect(out, WHITE, 215, v.x0, v.y0, vx, v.y1, 4 * s) end
     if volume_max > 100 then
         local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
-        rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 7 * s)
+        rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
     end
     rect(out, WHITE, 0, clamp(vx - s, v.x0, v.x1 - 2 * s), v.y0, clamp(vx + s, v.x0 + 2 * s, v.x1), v.y1)
     local pointer = state.mouse
