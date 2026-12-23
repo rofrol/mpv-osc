@@ -335,8 +335,8 @@ fresh()
 move(at(230, 24))
 assert(has("01:40") and has("-15:00") and captured(), "panel not shown")
 click(at(230, 24)); assert(last() == "cycle pause", last())
-click(at(328, 24)); assert(last() == "playlist-prev", last())
-click(at(400, 24)); assert(last() == "playlist-next", last())
+click(at(190, 24)); assert(last() == "playlist-prev", last())
+click(at(270, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
 click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
 move(at(230, 24)); timer()
@@ -376,7 +376,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 230, 24, 60, 96, 132, 328, 364, 400, 436 }
+local BUTTONS_X = { 230, 24, 60, 96, 132, 190, 270, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
@@ -554,8 +554,8 @@ assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
 for x, label in pairs({ [230] = "Pause", [24] = "Subtitles", [60] = "Second subtitles",
-        [96] = "Audio track", [132] = "Both: PL below, EN above (n)", [328] = "Previous file",
-        [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
+        [96] = "Audio track", [132] = "Both: PL below, EN above (n)", [190] = "Previous file",
+        [270] = "Next file", [400] = "Playlist", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
 move(at(4, 4))

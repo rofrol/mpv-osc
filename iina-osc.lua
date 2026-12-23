@@ -143,13 +143,13 @@ local function layout()
         panel = box(0, 0, PANEL_W, PANEL_H),
         -- A button is 32 units and its icon 22, so 4 between buttons leaves
         -- 14 between icons.
-        -- Play is larger and in the middle.
-        play = box(PANEL_W / 2 - 20, 6, 40, 40),
+        -- Play is larger and in the middle, between previous and next.
+        prev = button(174), play = box(PANEL_W / 2 - 20, 6, 40, 40), next = button(254),
         subs = button(8), subs2 = button(44), audio = button(80), dual = button(116),
         -- EN over PL, as their subtitles stand on the screen, beside the icon
         -- that turns on both.
-        above = box(150, 10, 30, 16), below = box(150, 26, 30, 16),
-        prev = button(312), list = button(348), next = button(384), full = button(420),
+        above = box(148, 10, 26, 16), below = box(148, 26, 26, 16),
+        list = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
     }
