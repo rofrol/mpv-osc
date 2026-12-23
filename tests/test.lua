@@ -330,6 +330,10 @@ assert(has("m 588.2 717.0"), "square icons have rounded corners")
 assert(has("800.1 716.2"), "square frame corner is not pointed")
 click(at(24, 24)); assert(last() == "cycle pause", last())
 move(at(144, 26)); assert(has("Switch to IINA style"), "square tip")
+-- The style button is as large as the others, so is its highlight: the pointer
+-- in the corner of a 32 unit button is on it.
+move(at(129, 11))
+assert(has("m 697.0 707.5 l 731.0 707.5") and has("Switch to IINA style"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 reset('{"x":0.500000,"y":0.820000,"style":"square"}', 0)
