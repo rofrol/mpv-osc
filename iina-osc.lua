@@ -294,34 +294,50 @@ end
 
 local function join(...) return table.concat({ ... }, " ") end
 
-local SPEAKER = polygon(1.2, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
+-- One line weight and one corner radius for every icon; only play, pause and
+-- the speaker's body are filled.
+local LINE, CORNER = 2, 1.5
+
+local function line(p) return stroke(LINE, p) end
+
+-- A screen-like frame with rounded corners.
+local function frame(x0, y0, x1, y1, r)
+    local p = {}
+    for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
+        { x0 + r, y1 - r, 90 } }) do
+        for _, v in ipairs(arc(c[1], c[2], r, c[3], c[3] + 90)) do p[#p + 1] = v end
+    end
+    p[#p + 1], p[#p + 2] = p[1], p[2]
+    return line(p)
+end
+
+local SPEAKER = polygon(CORNER, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
 -- A circle open at the top with an arrow head; the seek step is written inside.
-local FORWARD = join(stroke(2, arc(12, 13, 9.5, -35, 270)), polygon(1, { 11, -0.5, 17, 3.5, 11, 7.5 }))
+local FORWARD = join(line(arc(12, 13, 9.5, -35, 270)), polygon(CORNER, { 11, -0.5, 17, 3.5, 11, 7.5 }))
 -- Mirrored, so its subpaths all run the other way together.
 local BACK = FORWARD:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y) return point(24 - x, y) end)
 
 local ICONS = {
-    play = polygon(3, { 6, 2, 22, 12, 6, 22 }),
-    pause = join(polygon(2, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(2, { 14, 3, 19, 3, 19, 21, 14, 21 })),
+    play = polygon(CORNER, { 6, 3, 21, 12, 6, 21 }),
+    pause = join(polygon(CORNER, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(CORNER, { 14, 3, 19, 3, 19, 21, 14, 21 })),
     back = BACK,
     forward = FORWARD,
-    speaker = join(SPEAKER, stroke(2, arc(11, 12, 5.5, -45, 45)), stroke(2, arc(11, 12, 10, -48, 48))),
-    muted = join(SPEAKER, stroke(2, { 15.5, 9, 21.5, 15 }), stroke(2, { 21.5, 9, 15.5, 15 })),
-    audio = join(stroke(2.4, { 4, 10, 4, 14 }), stroke(2.4, { 9.3, 6, 9.3, 18 }),
-        stroke(2.4, { 14.6, 3, 14.6, 21 }), stroke(2.4, { 20, 8, 20, 16 })),
-    subs = join(stroke(2, { 5, 4, 19, 4, 22, 7, 22, 17, 19, 20, 5, 20, 2, 17, 2, 7, 5, 4 }),
-        stroke(2, { 6.5, 14.5, 10, 14.5 }), stroke(2, { 14, 14.5, 17.5, 14.5 })),
+    speaker = join(SPEAKER, line(arc(11, 12, 5.5, -45, 45)), line(arc(11, 12, 10, -48, 48))),
+    muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
+    audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
+        line({ 20, 8, 20, 16 })),
+    subs = join(frame(2, 4, 22, 20, 4), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
     -- The second subtitle track: an empty frame with "2" written inside.
-    subs2 = stroke(2, { 5, 4, 19, 4, 22, 7, 22, 17, 19, 20, 5, 20, 2, 17, 2, 7, 5, 4 }),
-    list = join(stroke(2.4, { 4, 6, 4, 6 }), stroke(2.4, { 4, 12, 4, 12 }), stroke(2.4, { 4, 18, 4, 18 }),
-        stroke(2.2, { 9, 6, 21, 6 }), stroke(2.2, { 9, 12, 21, 12 }), stroke(2.2, { 9, 18, 21, 18 })),
-    full = join(stroke(2.2, { 3, 9, 3, 3, 9, 3 }), stroke(2.2, { 15, 3, 21, 3, 21, 9 }),
-        stroke(2.2, { 21, 15, 21, 21, 15, 21 }), stroke(2.2, { 9, 21, 3, 21, 3, 15 })),
-    prev = stroke(2.6, { 15, 5, 8, 12, 15, 19 }),
-    next = stroke(2.6, { 9, 5, 16, 12, 9, 19 }),
+    subs2 = frame(2, 4, 22, 20, 4),
+    list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
+        line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
+    full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
+        line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
+    prev = line({ 15, 5, 8, 12, 15, 19 }),
+    next = line({ 9, 5, 16, 12, 9, 19 }),
     -- A painter's palette: the style switch.
-    style = join(stroke(2, arc(12, 12, 10, 0, 360)), stroke(3.6, { 7.5, 10, 7.5, 10 }),
-        stroke(3.6, { 12, 7, 12, 7 }), stroke(3.6, { 16.5, 10, 16.5, 10 }), stroke(3.6, { 14, 16.5, 14, 16.5 })),
+    style = join(line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
+        stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
 }
 
 -- Scales an icon's 24x24 grid into `box`.
@@ -512,8 +528,8 @@ end
 local function draw_uosc(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.timeline, l.volume
-    rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
-    local hovered = draw_highlight(out, l, 4)
+    rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 14 * s)
+    local hovered = draw_highlight(out, l, 6)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
@@ -525,16 +541,21 @@ local function draw_uosc(out, l)
 
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
-    rect(out, DARK, 0, v.x0, v.y0, v.x1, v.y1, 4 * s)
-    if level > 0 then rect(out, WHITE, 0, v.x0, v.y0, v.x0 + (v.x1 - v.x0) * level, v.y1, 4 * s) end
+    -- A thin track and an upright handle, like the timeline's position line.
+    local vy, vx = (v.y0 + v.y1) / 2, v.x0 + (v.x1 - v.x0) * level
+    rect(out, DARK, 0, v.x0, vy - 2 * s, v.x1, vy + 2 * s, 2 * s)
+    rect(out, WHITE, 0, v.x0, vy - 2 * s, vx, vy + 2 * s, 2 * s)
+    rect(out, WHITE, 0, vx - 1.5 * s, vy - 8 * s, vx + 1.5 * s, vy + 8 * s, 1.5 * s)
 
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
-    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
+    -- The lines stop above the panel's rounded corners.
+    local foot = tl.y1 - 8 * s
+    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), foot)
     local m = state.mouse
     if state.visible and m.hover and inside(tl, m.x, m.y) then
-        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
+        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, foot)
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
     local press, at_seek = state.press
