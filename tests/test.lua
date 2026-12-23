@@ -322,10 +322,11 @@ move(at(24, 24))
 assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
 assert(has("m 587.6 716.2"), "icons have rounded corners")
--- A frame's corner is pointed: width 1.5 around the icon's (2,4)-(22,20) reaches
--- (22.75,3.25). The palette's frame and both subtitle frames are of that size, in
--- the buttons whose icons start at x 707, 743 and 779, y 713.5.
-for _, corner in ipairs({ "727.9 716.5", "763.9 716.5", "799.9 716.5" }) do
+-- A frame's corner is pointed, and the frames are as large as the fullscreen
+-- icon, whose lines reach (22,2) of the grid. The same point of the fullscreen
+-- icon, the palette's frame and both subtitle frames, in the buttons whose icons
+-- start at x 995, 707, 743 and 779, y 713.5.
+for _, corner in ipairs({ "1015.2 715.3", "727.2 715.3", "763.2 715.3", "799.2 715.3" }) do
     assert(has(corner), "frame corner is not pointed, or a frame differs: " .. corner)
 end
 -- The style button is as large as the others, so is its highlight: the pointer
@@ -434,11 +435,11 @@ for i, line in ipairs(drawings.mono) do
 end
 assert(differ == 3, "round: shapes changed " .. differ)
 -- The second subtitle frame's corner (grid 2,4 to 22,20 in the box at 779,
--- 713.5): pointed, or curved from 1.8 before it, where the top edge (y 3.25) ends.
-assert(has("797.5 716.5") and not has("799.9 716.5"), "round: frame")
+-- 713.5): pointed, or curved from 1.8 before it, where the top edge (y 2) ends.
+assert(has("796.8 715.3") and not has("799.2 715.3"), "round: frame")
 reset(nil, 0, "mono")
 move(at(130, 8))
-assert(has("799.9 716.5") and not has("797.5 716.5"), "mono: frame")
+assert(has("799.2 715.3") and not has("796.8 715.3"), "mono: frame")
 
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its box (x 655..693), white, alpha ED hex.
@@ -484,7 +485,7 @@ assert(saved_in(p):find('"style":"mono"', 1, true), "mono not saved")
 -- The pointer has not moved: the button is still under it.
 assert(has("Style: mono") and not has("\\1c&H553BFF&"), "not switched to mono")
 click(at(144, 26))
-assert(saved_in(p):find('"style":"round"', 1, true) and has("Style: round") and has("797.5 716.5"),
+assert(saved_in(p):find('"style":"round"', 1, true) and has("Style: round") and has("796.8 715.3"),
     "not switched to round")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"ends"', 1, true), "ends not saved")
