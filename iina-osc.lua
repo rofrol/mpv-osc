@@ -1,8 +1,6 @@
--- An on-screen controller for mpv, with thumbfast support, in two styles:
--- "iina", a draggable panel (drag it by its background; double-click the
--- background to reset it), and "uosc", a full-width timeline with controls
--- above it, modelled on the look of https://github.com/tomasklaen/uosc.
--- A button switches between them.
+-- A draggable on-screen controller for mpv, with thumbfast support, in two
+-- looks: "iina" and "uosc", after https://github.com/tomasklaen/uosc.
+-- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
 local msg = require "mp.msg"
@@ -30,11 +28,7 @@ if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_dur
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
 local PANEL_W, PANEL_H = 460, 79
--- The uosc style: sizes as in uosc's defaults, and the window it shrinks below.
-local TIMELINE_H, BUTTON, MARGIN, SPACING, TOP_H = 40, 32, 8, 2, 40
-local UOSC_MIN_W, UOSC_MIN_H = 400, 300
--- Pointer distances at which a uosc element is fully shown and fully hidden.
-local PROXIMITY_IN, PROXIMITY_OUT = 40, 120
+local UOSC_TIMELINE_H = 36
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
@@ -113,19 +107,24 @@ local function save_state(style)
         file, err = io.open(tmp, "w")
     end
     if not file then
-        msg.warn("cannot save the panel position and style: " .. tostring(err))
+        msg.warn("cannot save the panel state: " .. tostring(err))
         return
     end
     local ok = file:write(utils.format_json({ x = pos.x, y = pos.y, style = style }))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
-    if not ok then msg.warn("cannot save the panel position and style: " .. tostring(err)) end
+    if not ok then msg.warn("cannot save the panel state: " .. tostring(err)) end
 end
 
 ---------------------------------------------------------------------------
 -- Layout
 
-local function iina_layout(w, h, s)
+local function layout()
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return nil end
+    local hidpi = mp.get_property_number("display-hidpi-scale", 1)
+    -- Constant in points, like IINA: the same size windowed and in fullscreen.
+    local s = hidpi * opts.scale
     s = math.min(s, w / (PANEL_W + 8), h / (PANEL_H + 8))
 
     local pw, ph = PANEL_W * s, PANEL_H * s
@@ -136,11 +135,29 @@ local function iina_layout(w, h, s)
         return { x0 = x + ux * s, y0 = y + uy * s, x1 = x + (ux + uw) * s, y1 = y + (uy + uh) * s }
     end
 
+    -- Both looks have the same panel and style button, so that the button stays
+    -- under the pointer after a switch.
+    local style = box(132, 14, 24, 24)
+
+    if opts.style == "uosc" then
+        local function button(ux) return box(ux, 10, 32, 32) end
+        local timeline = box(0, PANEL_H - UOSC_TIMELINE_H, PANEL_W, UOSC_TIMELINE_H)
+        return {
+            w = w, h = h, s = s,
+            panel = box(0, 0, PANEL_W, PANEL_H),
+            play = button(8), mute = button(44), volume = box(78, 16, 46, 20),
+            style = style,
+            subs = button(168), subs2 = button(204), audio = button(240),
+            prev = button(312), list = button(348), next = button(384), full = button(420),
+            timeline = timeline, seek = timeline,
+        }
+    end
+
     return {
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
+        style = style,
         mute = box(14, 14, 24, 24),
-        style = box(132, 14, 24, 24),
         volume = box(44, 18, 70, 16),
         back = box(168, 9, 34, 34),
         play = box(212, 8, 36, 36),
@@ -156,59 +173,6 @@ local function iina_layout(w, h, s)
     }
 end
 
-local function uosc_layout(w, h, s)
-    s = math.min(s, w / UOSC_MIN_W, h / UOSC_MIN_H)
-    local function box(x0, y0, x1, y1) return { x0 = x0, y0 = y0, x1 = x1, y1 = y1 } end
-    local timeline = box(0, h - TIMELINE_H * s, w, h)
-    local y1 = timeline.y0 - MARGIN * s
-    local y0 = y1 - BUTTON * s
-    local function button(x) return box(x, y0, x + BUTTON * s, y1) end
-    local step, gap = (BUTTON + SPACING) * s, MARGIN * s
-    local left, right = MARGIN * s, w - (MARGIN + BUTTON) * s
-
-    -- Volume: a vertical slider with the mute button under it, at the right
-    -- edge, between the top bar and the controls.
-    local vx0, vx1 = w - (MARGIN + 40) * s, w - MARGIN * s
-    local room = y0 - (TOP_H + 2 * MARGIN) * s
-    local tall = math.min(200 * s, room - 40 * s)
-    local vy = clamp(h / 2 - (tall + 40 * s) / 2, (TOP_H + MARGIN) * s, y0 - MARGIN * s - tall - 40 * s)
-
-    return {
-        w = w, h = h, s = s,
-        timeline = timeline, seek = timeline,
-        play = button(left),
-        subs = button(left + step + gap),
-        subs2 = button(left + 2 * step + gap),
-        audio = button(left + 3 * step + gap),
-        full = button(right),
-        style = button(right - step),
-        next = button(right - 2 * step - gap),
-        list = button(right - 3 * step - gap),
-        prev = button(right - 4 * step - gap),
-        volume = box(vx0, vy, vx1, vy + tall),
-        mute = box(vx0, vy + tall, vx1, vy + tall + 40 * s),
-        volume_vertical = true,
-        controls_left = box(left, y0, left + 3 * step + gap + BUTTON * s, y1),
-        controls_right = box(right - 4 * step - gap, y0, right + BUTTON * s, y1),
-        -- What the pointer's distance is measured to.
-        groups = {
-            bottom = box(0, y0, w, h),
-            volume = box(vx0, vy, vx1, vy + tall + 40 * s),
-            top = box(0, 0, w, TOP_H * s),
-        },
-    }
-end
-
-local function layout()
-    local w, h = mp.get_osd_size()
-    if not w or w <= 0 or h <= 0 then return nil end
-    local hidpi = mp.get_property_number("display-hidpi-scale", 1)
-    -- Constant in points, like IINA: the same size windowed and in fullscreen.
-    local s = hidpi * opts.scale
-    if opts.style == "uosc" then return uosc_layout(w, h, s) end
-    return iina_layout(w, h, s)
-end
-
 local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
@@ -217,61 +181,20 @@ local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "subs2", "
     "prev", "next", "style" }
 local SLIDERS = { "seek", "volume" }
 
--- A style lays out only its own controls.
 local function hit(l, x, y)
     for _, name in ipairs(SLIDERS) do
-        if l[name] and inside(l[name], x, y) then return name end
+        if inside(l[name], x, y) then return name end
     end
     for _, name in ipairs(BUTTONS) do
+        -- A style lays out only its own buttons.
         if l[name] and inside(l[name], x, y) then return name end
     end
-    if l.panel and inside(l.panel, x, y) then return "panel" end
+    if inside(l.panel, x, y) then return "panel" end
     return nil
 end
 
 local function fraction(box, x)
     return clamp((x - box.x0) / (box.x1 - box.x0), 0, 1)
-end
-
-local function volume_fraction(l, m)
-    if l.volume_vertical then return clamp((l.volume.y1 - m.y) / (l.volume.y1 - l.volume.y0), 0, 1) end
-    return fraction(l.volume, m.x)
-end
-
--- How much of a uosc element shows, 0 to 1, by the pointer's distance from it.
--- A slider being dragged keeps its element shown.
-local function proximity(l, group)
-    local press, m = state.press, state.mouse
-    if press then
-        local owner = press.kind == "seek" and "bottom" or press.kind == "volume" and "volume"
-        if owner == group then return 1 end
-    end
-    if not m.hover then
-        -- Keeps what was shown while the panel fades out or the window switches.
-        m = state.last_mouse
-        if not m then return 0 end
-    end
-    local b = l.groups[group]
-    local dx, dy = math.max(b.x0 - m.x, 0, m.x - b.x1), math.max(b.y0 - m.y, 0, m.y - b.y1)
-    local d = math.sqrt(dx * dx + dy * dy) / l.s
-    return clamp((PROXIMITY_OUT - d) / (PROXIMITY_OUT - PROXIMITY_IN), 0, 1)
-end
-
--- The boxes that take clicks while the controller is shown.
-local function regions(l)
-    if l.panel then return { l.panel } end
-    local boxes = {}
-    if proximity(l, "bottom") > 0 then
-        boxes = { l.timeline, l.controls_left, l.controls_right }
-    end
-    if proximity(l, "volume") > 0 then boxes[#boxes + 1] = l.groups.volume end
-    return boxes
-end
-
-local SECTIONS = {}
--- One per click region; the uosc style uses all four.
-for i = 1, 4 do
-    SECTIONS[i] = i == 1 and "iina-osc" or "iina-osc-" .. i
 end
 
 ---------------------------------------------------------------------------
@@ -284,18 +207,10 @@ local function faded(alpha)
     return math.floor(255 - (255 - (alpha or 0)) * opacity + 0.5)
 end
 
--- Width of the dark edge around icons and text drawn straight over the video.
-local edge = 0
-
-local function border()
-    if edge <= 0 then return "\\bord0" end
-    return string.format("\\bord%.1f\\3c&H000000&\\3a&H%02X&", edge, faded(0))
-end
-
 local function shape(out, color, alpha, x, y, path)
     out[#out + 1] = string.format(
-        "{\\an7\\pos(0,0)%s\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
-        border(), color, faded(alpha), path(x, y))
+        "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+        color, faded(alpha), path(x, y))
 end
 
 local function rounded_path(x0, y0, x1, y1, r)
@@ -404,8 +319,9 @@ local ICONS = {
         stroke(2.2, { 21, 15, 21, 21, 15, 21 }), stroke(2.2, { 9, 21, 3, 21, 3, 15 })),
     prev = stroke(2.6, { 15, 5, 8, 12, 15, 19 }),
     next = stroke(2.6, { 9, 5, 16, 12, 9, 19 }),
-    -- A window with a bar near its bottom: the style switch.
-    style = join(stroke(2, { 3, 4, 21, 4, 21, 20, 3, 20, 3, 4 }), stroke(3, { 7, 15.5, 17, 15.5 })),
+    -- A painter's palette: the style switch.
+    style = join(stroke(2, arc(12, 12, 10, 0, 360)), stroke(3.6, { 7.5, 10, 7.5, 10 }),
+        stroke(3.6, { 12, 7, 12, 7 }), stroke(3.6, { 16.5, 10, 16.5, 10 }), stroke(3.6, { 14, 16.5, 14, 16.5 })),
 }
 
 -- Scales an icon's 24x24 grid into `box`.
@@ -424,8 +340,8 @@ local function escape(str)
 end
 
 local function text(out, x, y, size, color, str)
-    out[#out + 1] = string.format("{\\an5\\pos(%.1f,%.1f)%s\\shad0\\fs%.1f\\1c&H%s&\\1a&H%02X&}%s",
-        x, y, border(), size, color, faded(0), escape(str))
+    out[#out + 1] = string.format("{\\an5\\pos(%.1f,%.1f)\\bord0\\shad0\\fs%.1f\\1c&H%s&\\1a&H%02X&}%s",
+        x, y, size, color, faded(0), escape(str))
 end
 
 local function format_time(t)
@@ -468,52 +384,64 @@ local function draw_preview(out, l)
     local tw, th = thumb and thumbfast.width or 0, thumb and thumbfast.height or 0
     local text_h = (title and 30 or 16) * s
     local height = th + text_h
-    local top
-    if l.panel then
-        local above = l.panel.y0 - 6 * s - height >= 0
-        top = above and l.panel.y0 - 6 * s - height or l.panel.y1 + 6 * s
-    else
-        top = math.max(l.groups.bottom.y0 - 6 * s - height, 3 * s)
-    end
+    local above = l.panel.y0 - 6 * s - height >= 0
+    local top = above and l.panel.y0 - 6 * s - height or l.panel.y1 + 6 * s
     local half = math.max(tw / 2, 30 * s)
     local cx = clamp(m.x, half + 4, l.w - half - 4)
 
     rect(out, BLACK, opts.bg_alpha, cx - half - 3 * s, top - 3 * s, cx + half + 3 * s, top + height, 4 * s)
-    -- uosc has the chapter above the picture and the time under it.
-    local picture = top + (title and not l.panel and 14 * s or 0)
+    local ty = top + th + 8 * s
     if title then
-        text(out, cx, l.panel and top + th + 8 * s or top + 7 * s, 11 * s, l.panel and GREY or WHITE, title)
+        text(out, cx, ty, 11 * s, GREY, title)
+        ty = ty + 14 * s
     end
-    text(out, cx, top + height - 8 * s, 12 * s, WHITE, format_time(time))
+    text(out, cx, ty, 12 * s, WHITE, format_time(time))
 
     if thumb then
         mp.commandv("script-message-to", "thumbfast", "thumb", time,
-            math.floor(cx - tw / 2 + 0.5), math.floor(picture + 0.5))
+            math.floor(cx - tw / 2 + 0.5), math.floor(top + 0.5))
         state.thumb_shown = true
     else
         clear_thumb()
     end
 end
 
+local SECTION = "iina-osc"
+
 local function stop_fade()
     fade_start = nil
     fade_timer:kill()
 end
 
-local function draw_highlight(out, l)
+local function padded(b, pad)
+    return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
+end
+
+-- The button under the pointer, or the one being pressed, is highlighted.
+local function draw_highlight(out, l, radius)
     local s = l.s
-    -- The button under the pointer, or the one being pressed, is highlighted.
     local m, press = state.mouse, state.press
     local hovered = state.visible and m.hover and hit(l, m.x, m.y)
     if press and not (press.kind == "button" and press.name == hovered) then hovered = nil end
-    local b = hovered and l[hovered]
-    if b and hovered ~= "panel" and hovered ~= "seek" and hovered ~= "volume" then
-        rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 7 * s)
+    for _, name in ipairs(BUTTONS) do
+        if name == hovered and l[name] then
+            local b = l[name]
+            rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, radius * s)
+        end
     end
+    return hovered
 end
 
-local function padded(b, pad)
-    return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
+-- Says what the style button does, above it where there is room.
+local function draw_style_tip(out, l)
+    local s, b = l.s, l.style
+    local label = opts.style == "iina" and "Switch to uosc style" or "Switch to IINA style"
+    local half, height = 64 * s, 18 * s
+    local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
+    local top = l.panel.y0 - height - 4 * s
+    if top < 0 then top = l.panel.y1 + 4 * s end
+    rect(out, BLACK, 0, cx - half, top, cx + half, top + height, 4 * s)
+    text(out, cx, top + height / 2, 12 * s, WHITE, label)
 end
 
 local function draw_iina(out, l)
@@ -521,8 +449,7 @@ local function draw_iina(out, l)
     local p = l.panel
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 16 * s)
     outline(out, WHITE, 215, p, 16 * s, 0.7 * s)
-
-    draw_highlight(out, l)
+    local hovered = draw_highlight(out, l, 7)
     local m, press = state.mouse, state.press
 
     local muted = mp.get_property_bool("mute", false)
@@ -576,98 +503,55 @@ local function draw_iina(out, l)
     local right = state.remaining and ("-" .. format_time(duration - time)) or format_time(duration)
     text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 15 * s, LIGHT, format_time(time))
     text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 15 * s, LIGHT, right)
+
+    return hovered
 end
 
--- The thin line that stays at the bottom of a window while the timeline is hidden.
-local function progress_wanted()
-    return opts.style == "uosc" and not mp.get_property_bool("fullscreen", false)
-        and not mp.get_property_bool("idle-active", false)
-        and mp.get_property_number("duration", 0) > 0
-end
-
-local function draw_uosc(out, l, fade)
+-- uosc's look: flat black, small corners, a timeline with a thin position line
+-- and diamonds for chapters.
+local function draw_uosc(out, l)
     local s = l.s
+    local p, tl, v = l.panel, l.timeline, l.volume
+    rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
+    rect(out, "000000", opts.bg_alpha, tl.x0, tl.y0, tl.x1, tl.y1, 4 * s)
+    local hovered = draw_highlight(out, l, 4)
+
+    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
+        icon(out, WHITE, padded(l[name], 5 * s), ICONS[name])
+    end
+    icon(out, WHITE, padded(l.style, s), ICONS.style)
+    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
+
+    local volume_max = mp.get_property_number("volume-max", 100)
+    local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
+    rect(out, DARK, 0, v.x0, v.y0, v.x1, v.y1, 4 * s)
+    if level > 0 then rect(out, WHITE, 0, v.x0, v.y0, v.x0 + (v.x1 - v.x0) * level, v.y1, 4 * s) end
+
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
-    local done = duration > 0 and clamp(time / duration, 0, 1) or 0
-    local tl = l.timeline
-    local bottom = fade > 0 and proximity(l, "bottom") * fade or 0
-
-    if bottom <= 0 and progress_wanted() then
-        opacity = 1
-        rect(out, "000000", 60, 0, l.h - 2 * s, l.w, l.h)
-        rect(out, WHITE, 0, 0, l.h - 2 * s, l.w * done, l.h)
+    local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
+    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
+    local m = state.mouse
+    if state.visible and m.hover and inside(tl, m.x, m.y) then
+        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-
-    if bottom > 0 then
-        opacity = bottom
-        rect(out, "000000", 40, tl.x0, tl.y0, tl.x1, tl.y1)
-        local x = tl.x0 + (tl.x1 - tl.x0) * done
-        rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
-        local m = state.mouse
-        if m.hover and inside(tl, m.x, m.y) then
-            rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
+    for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
+        if c.time > 0 and c.time < duration then
+            local cx = tl.x0 + (tl.x1 - tl.x0) * c.time / duration
+            shape(out, WHITE, 50, 0, 0, function()
+                return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f",
+                    cx, tl.y0 - 4 * s, cx + 4 * s, tl.y0, cx, tl.y0 + 4 * s, cx - 4 * s, tl.y0)
+            end)
         end
-        for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
-            if c.time > 0 and c.time < duration then
-                local cx = tl.x0 + (tl.x1 - tl.x0) * c.time / duration
-                shape(out, WHITE, 50, 0, 0, function()
-                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f",
-                        cx, tl.y0 - 4 * s, cx + 4 * s, tl.y0, cx, tl.y0 + 4 * s, cx - 4 * s, tl.y0)
-                end)
-            end
-        end
-        local cy = (tl.y0 + tl.y1) / 2
-        edge = 1.2 * s
-        text(out, tl.x0 + 36 * s, cy, 17 * s, WHITE, format_time(time))
-        text(out, tl.x1 - 36 * s, cy, 17 * s, WHITE,
-            duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
-        icon(out, WHITE, padded(l.play, 5 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-        for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "style", "full" }) do
-            icon(out, WHITE, padded(l[name], 4 * s), ICONS[name])
-        end
-        text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 14 * s, WHITE, "2")
-        edge = 0
     end
+    local cy = (tl.y0 + tl.y1) / 2
+    text(out, tl.x0 + 36 * s, cy, 15 * s, WHITE, format_time(time))
+    text(out, tl.x1 - 36 * s, cy, 15 * s, WHITE,
+        duration > 0 and ("-" .. format_time(duration - time)) or format_time(0))
 
-    local volume_alpha = fade > 0 and proximity(l, "volume") * fade or 0
-    if volume_alpha > 0 then
-        opacity = volume_alpha
-        local v = l.volume
-        local max = mp.get_property_number("volume-max", 100)
-        local volume = mp.get_property_number("volume", 0)
-        local level = v.y1 - (v.y1 - v.y0) * clamp(volume / max, 0, 1)
-        rect(out, "000000", 40, v.x0, v.y0, v.x1, v.y1, 4 * s)
-        if v.y1 > level then rect(out, WHITE, 0, v.x0 + s, level, v.x1 - s, v.y1 - s, 3 * s) end
-        edge = 1.2 * s
-        text(out, (v.x0 + v.x1) / 2, v.y1 - 12 * s, 14 * s, WHITE, string.format("%.0f", volume))
-        icon(out, WHITE, padded(l.mute, 8 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-        edge = 0
-    end
-
-    local top = fade > 0 and proximity(l, "top") * fade or 0
-    local title = mp.get_property("media-title")
-    -- A window with a border shows the title already.
-    if top > 0 and title and (mp.get_property_bool("fullscreen", false) or not mp.get_property_bool("border", true)) then
-        opacity = top
-        local x = MARGIN * s
-        local y = TOP_H * s / 2
-        local count = mp.get_property_number("playlist-count", 1)
-        edge = 1.2 * s
-        if count > 1 then
-            local position = string.format("%d/%d", mp.get_property_number("playlist-pos-1", 1), count)
-            local width = (#position * 9 + 12) * s
-            text(out, x + width / 2, y, 16 * s, WHITE, position)
-            x = x + width
-        end
-        -- Left-aligned: the width of a title is not known here.
-        out[#out + 1] = string.format("{\\an4\\q2\\pos(%.1f,%.1f)%s\\shad0\\fs%.1f\\1c&H%s&\\1a&H%02X&}%s",
-            x + 4 * s, y, border(), 18 * s, WHITE, faded(0), escape(title))
-        edge = 0
-    end
-
-    opacity = fade
-    draw_highlight(out, l)
+    return hovered
 end
 
 local function render()
@@ -678,16 +562,12 @@ local function render()
         opacity = 1 - (mp.get_time() - fade_start) / opts.fade_duration
         if opacity <= 0 then stop_fade() end
     end
-    local shown = state.visible or fade_start ~= nil
-    local l = (shown or progress_wanted()) and layout()
-    local boxes = l and state.visible and regions(l) or {}
-    for i, section in ipairs(SECTIONS) do
-        local b = boxes[i]
-        if b then
-            mp.set_mouse_area(b.x0, b.y0, b.x1, b.y1, section)
-        else
-            mp.set_mouse_area(0, 0, 0, 0, section)
-        end
+    local l = (state.visible or fade_start) and layout()
+    if l and state.visible then
+        local p = l.panel
+        mp.set_mouse_area(p.x0, p.y0, p.x1, p.y1, SECTION)
+    else
+        mp.set_mouse_area(0, 0, 0, 0, SECTION)
     end
     if not l then
         clear_thumb()
@@ -696,13 +576,10 @@ local function render()
     end
 
     local out = {}
-    if opts.style == "uosc" then
-        draw_uosc(out, l, shown and opacity or 0)
-    else
-        draw_iina(out, l)
-    end
+    local hovered = (opts.style == "uosc" and draw_uosc or draw_iina)(out, l)
 
     if state.visible then draw_preview(out, l) else clear_thumb() end
+    if hovered == "style" then draw_style_tip(out, l) end
 
     overlay.res_x, overlay.res_y = l.w, l.h
     overlay.data = table.concat(out, "\n")
@@ -757,7 +634,7 @@ local function apply_press(l)
     elseif press.kind == "seek" then
         mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+keyframes")
     elseif press.kind == "volume" then
-        mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * volume_fraction(l, m))
+        mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * fraction(l.volume, m.x))
     end
 end
 
@@ -790,8 +667,6 @@ local function finish_press(canceled)
         end
     end
     restart_hide_timer()
-    -- A drag released outside the window: no later event hides uosc.
-    if opts.style == "uosc" and not state.mouse.hover then state.visible = false end
     render()
 end
 
@@ -802,8 +677,7 @@ local function on_left(event)
         if not (l and state.visible) then return end
         -- mpv routed the click here, so it is on the panel even if the pointer
         -- has moved off it since.
-        local name = hit(l, state.mouse.x, state.mouse.y) or (l.panel and "panel")
-        if not name then return end
+        local name = hit(l, state.mouse.x, state.mouse.y) or "panel"
         if name == "seek" or name == "volume" then
             state.press = { kind = name }
             apply_press(l)
@@ -873,11 +747,9 @@ do
         mp.add_key_binding(nil, h[2], h[3], h[4])
         lines[#lines + 1] = string.format("%s script-binding %s/%s", h[1], mp.get_script_name(), h[2])
     end
-    for _, section in ipairs(SECTIONS) do
-        mp.commandv("define-section", section, table.concat(lines, "\n") .. "\n", "force")
-        mp.set_mouse_area(0, 0, 0, 0, section)
-        mp.commandv("enable-section", section)
-    end
+    mp.commandv("define-section", SECTION, table.concat(lines, "\n") .. "\n", "force")
+    mp.set_mouse_area(0, 0, 0, 0, SECTION)
+    mp.commandv("enable-section", SECTION)
 end
 
 local function fade_out()
@@ -889,8 +761,6 @@ local function fade_out()
 end
 
 local function hide()
-    -- uosc hides by the pointer's distance and on leaving the window, not by time.
-    if opts.style == "uosc" then return end
     local l, m = layout(), state.mouse
     if state.press or (l and m.hover and inside(l.panel, m.x, m.y)) then return end
     fade_out()
@@ -913,21 +783,17 @@ local switching_until = 0
 mp.observe_property("fullscreen", "bool", function()
     switching_until = mp.get_time() + 1
     if state.visible then restart_hide_timer() end
-    if opts.style == "uosc" then render() end
 end)
 
 mp.observe_property("mouse-pos", "native", function(_, mouse)
     if not mouse then return end
     local moved = mouse.x ~= state.mouse.x or mouse.y ~= state.mouse.y
     state.mouse = { x = mouse.x, y = mouse.y, hover = mouse.hover }
-    if mouse.hover then state.last_mouse = state.mouse end
     if state.press then
         local l = layout()
         if l then apply_press(l) end
     elseif not mouse.hover then
-        -- Only the IINA panel stays through a switch: nothing would hide uosc
-        -- after a real departure that was ignored here.
-        if opts.style == "uosc" or mp.get_time() >= switching_until then fade_out() end
+        if mp.get_time() >= switching_until then fade_out() end
     elseif moved and not mp.get_property_bool("idle-active", false) then
         state.visible = true
         restart_hide_timer()
@@ -936,7 +802,7 @@ mp.observe_property("mouse-pos", "native", function(_, mouse)
 end)
 
 local function redraw()
-    if state.visible or opts.style == "uosc" then render() end
+    if state.visible then render() end
 end
 
 -- A resize can move the panel away from a resting pointer.
@@ -944,13 +810,11 @@ mp.observe_property("osd-dimensions", "native", function()
     if state.visible then
         restart_hide_timer()
         render()
-    else
-        redraw()
     end
 end)
 
 for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chapter-list",
-    "display-hidpi-scale", "media-title", "playlist-count", "playlist-pos-1", "border" }) do
+    "display-hidpi-scale" }) do
     mp.observe_property(name, "native", redraw)
 end
 
