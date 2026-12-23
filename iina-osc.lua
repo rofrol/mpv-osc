@@ -593,8 +593,8 @@ end
 local function draw_uosc(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.timeline, l.volume
-    -- The square look is on a grey rather than on black.
-    rect(out, opts.style == "square" and "3A3A3A" or "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
+    -- The square look has the IINA panel's background.
+    rect(out, opts.style == "square" and BLACK or "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
