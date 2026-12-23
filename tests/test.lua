@@ -453,13 +453,12 @@ local function subs()
     return string.format("%s %s %s %s", tostring(props.sid), tostring(props["secondary-sid"]),
         tostring(props["sub-pos"]), tostring(props["secondary-sub-pos"]))
 end
-move(at(256, 26))
-click(at(256, 26))
-assert(subs() == "3 4 100 0", "dual button: " .. subs())
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0", "dual key on: " .. subs())
 assert(props["sub-visibility"] == true and props["secondary-sub-visibility"] == true, "dual subtitles hidden")
 said = nil
-click(at(256, 26))
-assert(subs() == "no no 100 0" and said == "Subtitles off", "second click leaves subtitles: " .. subs())
+handlers["dual-subs"]()
+assert(subs() == "no no 100 0" and said == "Subtitles off", "second press leaves subtitles: " .. subs())
 handlers["dual-subs"]()
 assert(subs() == "3 4 100 0", "dual key: " .. subs())
 -- Another layout or hidden subtitles are not "on": the button arranges them.
@@ -488,11 +487,49 @@ props.sid = 5
 handlers["dual-subs"]()
 assert(subs() == "5 nil nil nil" and said == "No subtitles in pl,pol or en,eng", "no language: " .. subs())
 
+-- Each language has a button of its own, filled while its subtitles show.
+fresh()
+props["track-list"] = TRACKS
+local function label_colour(label)
+    return overlay.data:match("\\1c&H(%x+)&\\1a&H%x+&}" .. label .. "%f[%z\n]")
+end
+for _, name in ipairs({ "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility", "track-list" }) do
+    assert(observers[name], "no redraw on " .. name)
+end
+move(at(256, 26))
+local idle_pl, idle_en = label_colour("PL"), label_colour("EN")
+local function elements() return select(2, overlay.data:gsub("\n", "")) end
+local idle_elements = elements()
+assert(idle_pl and idle_pl == idle_en, "language buttons missing")
+click(at(256, 26))
+assert(subs() == "3 nil 100 nil", "PL button on: " .. subs())
+observers.sid()
+assert(label_colour("PL") and label_colour("PL") ~= idle_pl and label_colour("EN") == idle_en, "PL button not pressed")
+assert(elements() == idle_elements + 1, "pressed button has no fill")
+click(at(292, 26))
+assert(subs() == "3 4 100 0", "EN button on: " .. subs())
+observers["secondary-sid"]()
+assert(label_colour("EN") and label_colour("EN") ~= idle_en, "EN button not pressed")
+click(at(256, 26))
+assert(subs() == "no 4 100 0", "PL button off: " .. subs())
+observers.sid()
+assert(label_colour("PL") == idle_pl, "PL button stays pressed")
+-- A track the other place holds moves over.
+props.sid, props["secondary-sid"] = 4, "no"
+click(at(292, 26))
+assert(subs() == "no 4 100 0", "track not moved: " .. subs())
+fresh()
+props["track-list"] = {}
+said = nil
+move(at(256, 26))
+click(at(256, 26))
+assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
+
 -- A button says what it does while the pointer is over it, and only then.
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
 for x, label in pairs({ [24] = "Pause", [60] = "Mute", [148] = "Subtitles", [184] = "Second subtitles",
-        [220] = "Audio track", [256] = "Subtitles: pl below, en above (n)", [328] = "Previous file",
+        [220] = "Audio track", [256] = "PL subtitles at the bottom", [292] = "EN subtitles at the top", [328] = "Previous file",
         [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
