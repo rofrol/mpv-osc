@@ -309,7 +309,7 @@ click(at(24, 24)); assert(last() == "cycle pause", last())
 click(at(328, 24)); assert(last() == "playlist-prev", last())
 click(at(400, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
-click(at(90, 24)); assert(math.abs(props.volume - 25) < 0.01, props.volume)
+click(at(94.5, 24)); assert(math.abs(props.volume - 25) < 0.01, props.volume)
 click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
 move(at(24, 24)); timer()
 assert(overlay.shown and captured(), "hidden while the pointer rests on it")
@@ -324,7 +324,7 @@ reset(nil, 0, "square")
 move(at(24, 24))
 assert(has("m 570.0 698.5 l"), "square panel corners are rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
-assert(has("m 588.2 717.0"), "square icons have rounded corners")
+assert(has("m 587.6 716.2"), "square icons have rounded corners")
 -- A frame's corner is pointed: width 2 around the icon's (2,4)-(22,20) reaches
 -- (23,3), here in the second subtitle button (779..801 by 713.5..735.5).
 assert(has("800.1 716.2"), "square frame corner is not pointed")
@@ -332,8 +332,8 @@ click(at(24, 24)); assert(last() == "cycle pause", last())
 move(at(144, 26)); assert(has("Switch to IINA style"), "square tip")
 -- The style button is as large as the others, so is its highlight: the pointer
 -- in the corner of a 32 unit button is on it.
-move(at(129, 11))
-assert(has("m 697.0 707.5 l 731.0 707.5") and has("Switch to IINA style"), "style button is smaller than the others")
+move(at(133, 11))
+assert(has("m 701.0 707.5 l 735.0 707.5") and has("Switch to IINA style"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 reset('{"x":0.500000,"y":0.820000,"style":"square"}', 0)
@@ -341,7 +341,7 @@ move(at(24, 24)); assert(has("m 570.0 698.5 l"), "saved square style not loaded"
 
 uosc()
 move(at(24, 24))
-assert(not has("m 570.0 698.5 l") and not has("m 588.2 717.0"), "uosc lost its round corners")
+assert(not has("m 570.0 698.5 l") and not has("m 587.6 716.2"), "uosc lost its round corners")
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
 uosc()

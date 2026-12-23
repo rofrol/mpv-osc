@@ -149,8 +149,11 @@ local function layout()
         return {
             w = w, h = h, s = s,
             panel = box(0, 0, PANEL_W, PANEL_H),
-            play = button(8), mute = button(44), volume = box(78, 14, 48, 24),
-            style = button(128),
+            -- A button is 32 units and its icon 22, so 4 between buttons leaves
+            -- 14 between icons; the slider has no padding, so 9 on its sides
+            -- leaves 14 there too. The style button stays over the IINA one.
+            play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
+            style = button(132),
             subs = button(168), subs2 = button(204), audio = button(240),
             prev = button(312), list = button(348), next = button(384), full = button(420),
             timeline = timeline, seek = timeline,
@@ -596,7 +599,7 @@ local function draw_uosc(out, l)
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
-    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
+    icon(out, WHITE, padded(l.play, 5 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
     icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and icons().muted or icons().speaker)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         icon(out, WHITE, padded(l[name], 5 * s), icons()[name])
@@ -622,7 +625,7 @@ local function draw_uosc(out, l)
     if state.visible and pointer.hover and inside(v, pointer.x, pointer.y) then
         rect(out, WHITE, 150, pointer.x - 0.5 * s, v.y0, pointer.x + 0.5 * s, v.y1)
     end
-    text(out, level > 0.5 and v.x0 + 14 * s or v.x1 - 14 * s, (v.y0 + v.y1) / 2, 13 * s, WHITE,
+    text(out, level > 0.5 and v.x0 + 11 * s or v.x1 - 11 * s, (v.y0 + v.y1) / 2, 13 * s, WHITE,
         string.format("%.0f", mp.get_property_number("volume", 0)))
 
     local time = mp.get_property_number("time-pos", 0)
