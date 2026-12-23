@@ -502,8 +502,8 @@ local function draw_panel(out, l)
     -- than the panel, and lighter still up to the level, so that it does not
     -- read as a part of the timeline under it.
     local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 228, v.x0, v.y0, v.x1, v.y1, 2 * s)
-    if level > 0 then rect(out, WHITE, 228, v.x0, v.y0, vx, v.y1, 2 * s) end
+    rect(out, WHITE, 242, v.x0, v.y0, v.x1, v.y1, 2 * s)
+    if level > 0 then rect(out, WHITE, 240, v.x0, v.y0, vx, v.y1, 2 * s) end
     if volume_max > 100 then
         local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
         rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
