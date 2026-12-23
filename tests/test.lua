@@ -367,9 +367,11 @@ for _, style in ipairs({ "color", "tint", "soft" }) do
     move(at(148, 26))
     -- The edge and the four paints.
     for _, paint in ipairs({ "C43DFF", "553BFF", "00D5FF", "76E622", "FFB000" }) do
-        assert(colored(paint) == (style == "soft" and 0 or 1), style .. " palette: " .. paint)
+        -- In "tint" the highlight under them has the edge's colour too.
+        local expected = style == "soft" and 0 or style == "tint" and paint == "C43DFF" and 2 or 1
+        assert(colored(paint) == expected, style .. " palette: " .. paint)
     end
-    assert(has("\\1c&HFFFFFF&\\1a&HD7&"), style .. " palette highlight")
+    assert(has(style == "tint" and "\\1c&HC43DFF&\\1a&HBE&" or "\\1c&HFFFFFF&\\1a&HD7&"), style .. " palette highlight")
     move(at(130, 8))
     assert(overlay.shown and colored("553BFF") == 0, "palette coloured without the pointer")
 end
