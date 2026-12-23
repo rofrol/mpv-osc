@@ -385,9 +385,11 @@ local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
 -- The line along the timeline's bottom (y 777.5), 4 units high with the panel's
 -- corners, alpha B9 hex.
+-- It parts before the red line, which stands at x 616 (100 s of 1000): a part
+-- ends at x 611 and the next starts at x 621, each rounded by 2.
 local function base()
-    return has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 572.0 773.5 l 1028.0 773.5")
-        and has("1028.0 777.5 l 572.0 777.5 b 570.9 777.5 570.0 776.6 570.0 775.5")
+    return has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 572.0 773.5 l 609.0 773.5")
+        and has("\\1c&HFFFFFF&\\1a&HB9&\\p1}m 623.0 773.5 l 1028.0 773.5")
 end
 local function red() return has("\\1c&H0000FF&\\1a&H00&") end
 -- The shapes and texts in a colour that is not one of the panel's greys.
@@ -425,8 +427,8 @@ assert(pressed and #commands > sent and commands[#commands][1] == "seek", "no se
 assert(base() and not filled() and red(), "no timeline line during a seek drag")
 up()
 assert(overlay.shown and not base(), "timeline line stays after the drag")
--- The red line always reaches the panel's bottom (y 777.5); with the pointer at
--- the timeline it lies over the line along the bottom.
+-- The red line always reaches the panel's bottom (y 777.5), also through the gap
+-- in the line along the bottom.
 local function red_low()
     local low = 0
     for y in overlay.data:match("\\1c&H0000FF&[^\n]*\\p1}([^\n{]*)"):gmatch("[%d.]+ ([%d.]+)") do
@@ -437,7 +439,6 @@ end
 assert(red_low() == 777.5, "the red line at rest reaches down to " .. red_low())
 move(at(230, 66))
 assert(base() and red_low() == 777.5, "the red line reaches down to " .. red_low())
-assert(overlay.data:find("\\1a&HB9&", 1, true) < overlay.data:find("\\1c&H0000FF&", 1, true), "the grey line covers the red")
 
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its track (x 1540..1564), white, alpha ED hex.
@@ -464,7 +465,7 @@ props["chapter-list"] = { { time = 0 }, { time = 500 } }
 move(at(130, 8))
 local unmarked = drawn()
 move(at(100, 60))
-assert(drawn() == unmarked + 3, "marks while off: " .. drawn() - unmarked)
+assert(drawn() == unmarked + 4, "marks while off: " .. drawn() - unmarked)
 -- Their button turns them on and is saved; it is grey while they are off.
 move(at(130, 8))
 -- The icon is the only grey drawing; EN and PL are texts.
@@ -480,8 +481,8 @@ move(at(364, 26))
 assert(saved_in(chaptered):find('"chapters":true', 1, true), "choice not saved: " .. saved_in(chaptered))
 assert(has("}Hide chapter marks"), "no tooltip of the state")
 move(at(100, 60))
--- The mark, the hover line, the preview's background and the bottom line.
-assert(drawn() == unmarked + 4, "chapter marks: " .. drawn() - unmarked)
+-- The mark, the hover line, the preview's background and the bottom line's two parts.
+assert(drawn() == unmarked + 5, "chapter marks: " .. drawn() - unmarked)
 -- Halfway along the timeline, from its top edge (y 747.5) down.
 assert(has("m 799.2 747.5 l 800.8 747.5") and has("l 800.8 756.5"), "uosc mark not inside the timeline")
 -- They stay while a seek drag leaves the timeline.
@@ -495,7 +496,7 @@ move(at(100, 60))
 assert(has("m 799.2 747.5 l 800.8 747.5"), "saved choice of the chapter marks ignored")
 assert(has("\\1c&HFFFFFF&\\1a&H00&\\p1}" .. marks_path), "the loaded choice leaves the button grey")
 move(at(130, 8)); click(at(364, 26)); move(at(100, 60))
-assert(drawn() == unmarked + 3 and not has("m 799.2 747.5 l 800.8 747.5"), "the button does not turn the marks off")
+assert(drawn() == unmarked + 4 and not has("m 799.2 747.5 l 800.8 747.5"), "the button does not turn the marks off")
 assert(saved_in(chaptered):find('"chapters":false', 1, true), "off not saved: " .. saved_in(chaptered))
 move(at(364, 26))
 assert(has("}Show chapter marks"), "no tooltip after turning off")
@@ -755,29 +756,5 @@ expect("a panel reset", function() move(at(4, 4)); down(); key("MBTN_LEFT_DBL");
     '{"x":0.500000,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
 expect("a slider reset", function() move(at(130, 8)); move(1536, 330); down(); key("MBTN_LEFT_DBL"); up() end,
     '{"x":0.100000,"y":0.200000,"vx":0.970000,"vy":0.450000,"chapters":true}')
-
--- The trial's button goes through the timeline variants; each draws its own
--- lines under the pointer.
-fresh()
-local seen = {}
-for i, name in ipairs({ "A", "B", "B2", "C", "D", "E", "F" }) do
-    move(at(160, 26))
-    assert(has("}Timeline variant " .. name .. ", click"), "variant " .. i .. " is not " .. name)
-    move(at(230, 66))
-    local lines = {}
-    for l in overlay.data:gmatch("[^\n]+") do
-        assert(not l:find("nan", 1, true), "variant " .. name .. " broken: " .. l)
-        -- What reaches the line along the bottom, y 773.5 and lower.
-        if l:find("777.5", 1, true) or l:find("773.5", 1, true) or l:find("\\clip", 1, true) then
-            lines[#lines + 1] = l
-        end
-    end
-    local key = table.concat(lines)
-    assert(#lines > 0 and not seen[key], "variant " .. name .. " looks like " .. tostring(seen[key]))
-    seen[key] = name
-    move(at(160, 26)); click(at(160, 26))
-end
-move(at(160, 26))
-assert(has("}Timeline variant A, click"), "the variants do not come round")
 
 print("ok")
