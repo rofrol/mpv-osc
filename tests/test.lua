@@ -365,7 +365,8 @@ end
 for _, style in ipairs({ "color", "tint", "soft" }) do
     reset(nil, 0, style)
     move(at(148, 26))
-    for _, paint in ipairs({ "553BFF", "00D5FF", "76E622", "FFB000" }) do
+    -- The edge and the four paints.
+    for _, paint in ipairs({ "C43DFF", "553BFF", "00D5FF", "76E622", "FFB000" }) do
         assert(colored(paint) == (style == "soft" and 0 or 1), style .. " palette: " .. paint)
     end
     assert(has("\\1c&HFFFFFF&\\1a&HD7&"), style .. " palette highlight")
