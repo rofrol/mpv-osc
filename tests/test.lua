@@ -70,11 +70,14 @@ local function reset(saved, fade_duration, style)
     package.loaded["mp.utils"] = {
         parse_json = function(s)
             local x, y = s:match('"x":([%d.]+),"y":([%d.]+)')
-            if x then return { x = tonumber(x), y = tonumber(y) } end
+            if x then return { x = tonumber(x), y = tonumber(y), style = s:match('"style":"(%a+)"') } end
             local w, h = s:match('"width":(%d+),"height":(%d+)')
             if w then return { width = tonumber(w), height = tonumber(h) } end
         end,
-        format_json = function(t) return string.format('{"x":%f,"y":%f}', t.x, t.y) end,
+        format_json = function(t)
+            local style = t.style and string.format(',"style":"%s"', t.style) or ""
+            return string.format('{"x":%f,"y":%f%s}', t.x, t.y, style)
+        end,
     }
     dofile("iina-osc.lua")
     return path
@@ -325,8 +328,8 @@ click(1560, 880); assert(last() == "seek 97.5 absolute-percent+exact", last())
 -- The buttons; the gap between them stays the video's.
 local p5 = uosc()
 click(24, 836); assert(last() == "cycle pause", last())
-click(1466, 836); assert(last() == "playlist-prev", last())
-click(1534, 836); assert(last() == "playlist-next", last())
+click(1432, 836); assert(last() == "playlist-prev", last())
+click(1500, 836); assert(last() == "playlist-next", last())
 click(1576, 836); assert(last() == "cycle fullscreen", last())
 move(800, 836); assert(not captured(), "gap between the buttons captured")
 assert(not io.open(p5), "uosc saved a position")
@@ -384,5 +387,62 @@ uosc()
 messages["thumbfast-info"]('{"width":200,"height":900}')
 move(800, 880)
 assert(commands[#commands][3] == "thumb" and commands[#commands][6] >= 0, "thumbnail above the window")
+
+-- The button switches the style, which is saved and wins over the option.
+local function saved_in(path)
+    local f = assert(io.open(path), "style not saved")
+    local data = f:read("*a"); f:close()
+    return data
+end
+local p6 = reset(nil, 0)
+click(at(144, 26))
+assert(saved_in(p6):find('"style":"uosc"', 1, true), "uosc not saved")
+move(800, 880)
+assert(has("-15:00"), "not switched to uosc")
+click(1534, 836)
+assert(saved_in(p6):find('"style":"iina"', 1, true), "iina not saved")
+move(1576, 836)
+assert(not captured(), "uosc areas left after the switch")
+move(at(232, 26))
+click(at(232, 26)); assert(last() == "cycle pause" and has("16:40"), "not switched back to iina")
+
+reset('{"x":0.500000,"y":0.820000,"style":"uosc"}', 0)
+move(800, 880); assert(has("-15:00"), "saved style not loaded")
+reset('{"x":0.500000,"y":0.820000,"style":"iina"}', 0, "uosc")
+move(at(232, 26)); assert(has("16:40") and not has("-15:00"), "option won over the saved style")
+
+-- Moving the panel does not pin the option's style.
+local p7 = reset(nil, 0)
+move(at(130, 8)); down(); move(at(30, 8)); up()
+local moved = saved_in(p7)
+assert(moved:find('"x":', 1, true) and not moved:find("style", 1, true), "style saved without a choice")
+
+-- A player without its own choice keeps the one another player saved.
+local p8 = reset(nil, 0)
+local other = assert(io.open(p8, "w"))
+other:write('{"x":0.500000,"y":0.820000,"style":"uosc"}')
+other:close()
+move(at(130, 8)); down(); move(at(30, 8)); up()
+local kept_style = saved_in(p8)
+assert(kept_style:find('"x":0.437500', 1, true) and kept_style:find('"style":"uosc"', 1, true), kept_style)
+
+-- Nor does an earlier choice of this player replace a later one of another.
+local p9 = reset(nil, 0)
+click(at(144, 26)); move(800, 880); click(1534, 836)
+other = assert(io.open(p9, "w"))
+other:write('{"x":0.500000,"y":0.820000,"style":"uosc"}')
+other:close()
+move(at(130, 8)); down(); move(at(30, 8)); up()
+local later = saved_in(p9)
+assert(later:find('"x":0.437500', 1, true) and later:find('"style":"uosc"', 1, true), later)
+
+-- The button keeps the position another player saved.
+local p10 = reset(nil, 0)
+other = assert(io.open(p10, "w"))
+other:write('{"x":0.250000,"y":0.250000}')
+other:close()
+click(at(144, 26))
+local placed = saved_in(p10)
+assert(placed == '{"x":0.250000,"y":0.250000,"style":"uosc"}', placed)
 
 print("ok")
