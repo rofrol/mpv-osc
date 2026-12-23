@@ -64,8 +64,9 @@ choice, `style=` in the options, or `--script-opts=iina-osc-style=soft`, picks
 one. All four are the same floating panel with the same behaviour. The uosc one
 has small corners, a tall timeline with a thin position line, chapter marks
 inside it, and previous and next buttons in place of the 10 s arrows. It borrows
-only the look of uosc. The soft one is the uosc one with corners half as round,
-and the square one has none: panel, volume slider, tooltips and icons.
+only the look of uosc. The soft one is the uosc one with the corners of the panel,
+volume slider and tooltips half as round and the square one's sharp icons; the
+square one has no rounded corner at all.
 
 ## Use
 

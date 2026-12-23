@@ -354,18 +354,15 @@ end
 local function join(...) return table.concat({ ... }, " ") end
 
 -- One line weight for every icon; only play, pause and the speaker's body are
--- filled. "square" leaves no corner or line end rounded; "soft" rounds corners
--- less than "uosc".
-local function icon_set(look)
-    local square, soft = look == "square", look == "soft"
-    local LINE, CORNER = 2, square and 0 or soft and 0.7 or 1.5
+-- filled. The `square` set leaves no corner or line end rounded.
+local function icon_set(square)
+    local LINE, CORNER = 2, square and 0 or 1.5
     local stroke = square and sharp_stroke or stroke
     local function line(p) return stroke(LINE, p) end
 
     -- A screen-like frame.
     local function frame(x0, y0, x1, y1, r)
         if square then return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
-        if soft then r = r / 2 end
         local p = {}
         for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
             { x0 + r, y1 - r, 90 } }) do
@@ -400,15 +397,17 @@ local function icon_set(look)
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
         -- A painter's palette: the style switch.
-        style = join((square or soft) and frame(2, 2, 22, 22, 4) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
+        style = join(square and frame(2, 2, 22, 22, 0) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
             stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
     }
 end
 
-local ICON_SETS = { uosc = icon_set("uosc"), soft = icon_set("soft"), square = icon_set("square") }
+local ICON_SETS = { round = icon_set(false), square = icon_set(true) }
 
 local function icons()
-    return ICON_SETS[opts.style] or ICON_SETS.uosc
+    -- "soft" rounds its panel a little, but not its icons.
+    local sharp = opts.style == "square" or opts.style == "soft"
+    return sharp and ICON_SETS.square or ICON_SETS.round
 end
 
 -- Scales an icon's 24x24 grid into `box`.
