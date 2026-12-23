@@ -343,6 +343,25 @@ uosc()
 move(at(24, 24))
 assert(not has("m 570.0 698.5 l") and not has("m 587.6 716.2"), "uosc lost its round corners")
 
+-- The soft look: corners half as round as uosc's.
+reset(nil, 0, "soft")
+move(at(24, 24))
+assert(has("m 572.0 698.5 l"), "soft panel corners are not half as round")
+move(at(144, 26)); assert(has("Switch to square style"), "soft tip")
+assert(not overlay.data:find("nan", 1, true), "broken path")
+local soft = overlay.data
+
+reset('{"x":0.500000,"y":0.820000,"style":"soft"}', 0)
+move(at(24, 24)); assert(has("m 572.0 698.5 l"), "saved soft style not loaded")
+
+uosc()
+move(at(24, 24))
+assert(has("m 574.0 698.5 l"), "uosc panel corners changed")
+-- The first subtitle frame starts at its left corner: 4 units round in uosc,
+-- 2 in soft (icon grid, box at 738+5, 708.5+5).
+assert(has("m 745.7 721.0 l") and not has("m 745.7 719.1 l"), "uosc frame corner changed")
+assert(soft:find("m 745.7 719.1 l", 1, true), "soft frame corner is not half as round")
+
 -- Its chapter marks show only with the pointer at the timeline, inside it.
 uosc()
 props["chapter-list"] = { { time = 0 }, { time = 500 } }
@@ -366,7 +385,10 @@ assert(has("Switch to uosc style"), "no tip on the IINA button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"uosc"', 1, true), "uosc not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("-15:00") and has("Switch to square style") and not has("m 570.0 698.5 l"), "not switched to uosc")
+assert(has("-15:00") and has("Switch to soft style") and has("m 574.0 698.5 l"), "not switched to uosc")
+click(at(144, 26))
+assert(saved_in(p):find('"style":"soft"', 1, true), "soft not saved")
+assert(has("m 572.0 698.5 l") and has("Switch to square style"), "not switched to soft")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"square"', 1, true), "square not saved")
 assert(has("m 570.0 698.5 l") and has("Switch to IINA style"), "not switched to square")
@@ -379,7 +401,7 @@ assert(has("16:40") and not has("Switch to"), "not switched back")
 for _, corner in ipairs({ { 133, 15 }, { 155, 15 }, { 133, 37 }, { 155, 37 } }) do
     reset(nil, 0)
     move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Switch to square style"), "button moved away: " .. corner[1] .. "," .. corner[2])
+    assert(has("Switch to soft style"), "button moved away: " .. corner[1] .. "," .. corner[2])
 end
 
 reset('{"x":0.500000,"y":0.820000,"style":"uosc"}', 0)
@@ -402,7 +424,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"uosc"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"uosc"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
