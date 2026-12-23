@@ -328,20 +328,19 @@ for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
--- The fullscreen icon (from x 995), two arrows without a frame, shows the state:
--- their tips are at its corners, (3,3) of the grid, outside fullscreen, and near
--- its middle, (11,11), in it; each path starts 1 down or up from the tip.
--- It changes with the property, without the pointer.
--- A head's side (9.5 long) ends outwards at (11.5,3).
-local function outwards() return has("m 997.8 717.2") and has("1005.5 716.2") and not has("m 1005.1 722.7") end
-local function inwards() return has("m 1005.1 722.7") and not has("m 997.8 717.2") end
-assert(outwards(), "arrows do not point outwards")
+-- The fullscreen icon (from x 995), four corner brackets, shows the state: a
+-- bracket's outer corner is at (2,2) of the grid outside fullscreen, and near
+-- the middle, at (10,10), in it. It changes with the property, without the
+-- pointer.
+local function outwards() return has("996.8 715.3") and not has("1004.2 722.7") end
+local function inwards() return has("1004.2 722.7") and not has("996.8 715.3") end
+assert(outwards(), "brackets are not at the corners")
 props.fullscreen = true
 observers.fullscreen("fullscreen", true)
-assert(overlay.shown and inwards(), "arrows do not point inwards in fullscreen")
+assert(overlay.shown and inwards(), "brackets do not turn inwards in fullscreen")
 props.fullscreen = false
 observers.fullscreen("fullscreen", false)
-assert(outwards(), "arrows stay inwards")
+assert(outwards(), "brackets stay inwards")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
