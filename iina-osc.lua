@@ -1,6 +1,6 @@
--- A draggable on-screen controller for mpv, with thumbfast support, in three
--- looks: "iina", "uosc", after https://github.com/tomasklaen/uosc, and
--- "square", the uosc one with no rounded corners.
+-- A draggable on-screen controller for mpv, with thumbfast support, in four
+-- looks: "iina", "uosc", after https://github.com/tomasklaen/uosc, and the
+-- uosc one with slightly rounded corners, "soft", or none, "square".
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -9,7 +9,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "iina",     -- "iina", "uosc" or "square"
+    style = "iina",     -- "iina", "uosc", "soft" or "square"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds for the rewind and forward buttons
@@ -18,8 +18,8 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { iina = "uosc", uosc = "square", square = "iina" }
-local STYLE_NAME = { iina = "IINA", uosc = "uosc", square = "square" }
+local NEXT_STYLE = { iina = "uosc", uosc = "soft", soft = "square", square = "iina" }
+local STYLE_NAME = { iina = "IINA", uosc = "uosc", soft = "soft", square = "square" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using iina")
     opts.style = "iina"
@@ -221,7 +221,7 @@ local function shape(out, color, alpha, x, y, path)
 end
 
 local function rounded_path(x0, y0, x1, y1, r)
-    if opts.style == "square" then r = 0 end
+    if opts.style == "square" then r = 0 elseif opts.style == "soft" and r then r = r / 2 end
     r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
     local k = r * 0.45 -- distance of the Bezier control points from the corner
     return string.format(
@@ -354,15 +354,18 @@ end
 local function join(...) return table.concat({ ... }, " ") end
 
 -- One line weight for every icon; only play, pause and the speaker's body are
--- filled. `square` leaves no corner or line end rounded.
-local function icon_set(square)
-    local LINE, CORNER = 2, square and 0 or 1.5
+-- filled. "square" leaves no corner or line end rounded; "soft" rounds corners
+-- less than "uosc".
+local function icon_set(look)
+    local square, soft = look == "square", look == "soft"
+    local LINE, CORNER = 2, square and 0 or soft and 0.7 or 1.5
     local stroke = square and sharp_stroke or stroke
     local function line(p) return stroke(LINE, p) end
 
     -- A screen-like frame.
     local function frame(x0, y0, x1, y1, r)
         if square then return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
+        if soft then r = r / 2 end
         local p = {}
         for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
             { x0 + r, y1 - r, 90 } }) do
@@ -397,15 +400,15 @@ local function icon_set(square)
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
         -- A painter's palette: the style switch.
-        style = join(square and frame(2, 2, 22, 22, 0) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
+        style = join((square or soft) and frame(2, 2, 22, 22, 4) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
             stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
     }
 end
 
-local ICON_SETS = { round = icon_set(false), square = icon_set(true) }
+local ICON_SETS = { uosc = icon_set("uosc"), soft = icon_set("soft"), square = icon_set("square") }
 
 local function icons()
-    return opts.style == "square" and ICON_SETS.square or ICON_SETS.round
+    return ICON_SETS[opts.style] or ICON_SETS.uosc
 end
 
 -- Scales an icon's 24x24 grid into `box`.

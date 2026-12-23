@@ -1,9 +1,9 @@
 # mpv-osc
 
 A draggable on-screen controller for mpv, with
-[thumbfast](https://github.com/po5/thumbfast) thumbnails, in three looks:
+[thumbfast](https://github.com/po5/thumbfast) thumbnails, in four looks:
 IINA-like (the default), one after
-[uosc](https://github.com/tomasklaen/uosc), and that one with square corners. Tested with mpv 0.42
+[uosc](https://github.com/tomasklaen/uosc), and that one with slightly rounded or square corners. Tested with mpv 0.42
 on macOS. On Windows the panel position is not saved reliably.
 
 ![The panel over the Big Buck Bunny trailer](docs/screenshots/panel.jpg)
@@ -58,14 +58,14 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 ## Styles
 
-The palette button goes through the three looks, `iina`, `uosc` and `square`;
-the choice is remembered and wins over the `style` option. Without a choice,
-`style=` in the options, or `--script-opts=iina-osc-style=square`, picks one.
-All three are the same floating panel with the same behaviour. The uosc one has
-small corners, a tall timeline with a thin position line, chapter marks inside
-it, and previous and next buttons in place of the 10 s arrows. It borrows only
-the look of uosc. The square one is the uosc one with no rounded corner: panel,
-volume slider, tooltips and icons.
+The palette button goes through the four looks, `iina`, `uosc`, `soft` and
+`square`; the choice is remembered and wins over the `style` option. Without a
+choice, `style=` in the options, or `--script-opts=iina-osc-style=soft`, picks
+one. All four are the same floating panel with the same behaviour. The uosc one
+has small corners, a tall timeline with a thin position line, chapter marks
+inside it, and previous and next buttons in place of the 10 s arrows. It borrows
+only the look of uosc. The soft one is the uosc one with corners half as round,
+and the square one has none: panel, volume slider, tooltips and icons.
 
 ## Use
 
