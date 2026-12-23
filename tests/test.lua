@@ -379,7 +379,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 24, 60, 148, 184, 220, 328, 364, 400, 436 }
+local BUTTONS_X = { 24, 60, 148, 184, 220, 256, 328, 364, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
@@ -521,40 +521,40 @@ end
 for _, name in ipairs({ "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility", "track-list" }) do
     assert(observers[name], "no redraw on " .. name)
 end
-move(at(256, 26))
+move(at(289, 34))
 local idle_pl, idle_en = label_colour("PL"), label_colour("EN")
 local function elements() return select(2, overlay.data:gsub("\n", "")) end
 local idle_elements = elements()
 assert(idle_pl == "808080" and idle_en == "808080", "language buttons not grey")
-click(at(256, 26))
+click(at(289, 34))
 assert(subs() == "3 nil 100 nil", "PL button on: " .. subs())
 observers.sid()
 assert(label_colour("PL") == "FFFFFF" and label_colour("EN") == "808080", "PL button not lit")
 assert(elements() == idle_elements, "a lit button is filled")
-click(at(292, 26))
+click(at(289, 18))
 assert(subs() == "3 4 100 0", "EN button on: " .. subs())
 observers["secondary-sid"]()
 assert(label_colour("EN") == "FFFFFF", "EN button not lit")
-click(at(256, 26))
+click(at(289, 34))
 assert(subs() == "no 4 100 0", "PL button off: " .. subs())
 observers.sid()
 assert(label_colour("PL") == idle_pl, "PL button stays lit")
 -- A track the other place holds moves over.
 props.sid, props["secondary-sid"] = 4, "no"
-click(at(292, 26))
+click(at(289, 18))
 assert(subs() == "no 4 100 0", "track not moved: " .. subs())
 fresh()
 props["track-list"] = {}
 said = nil
-move(at(256, 26))
-click(at(256, 26))
+move(at(289, 34))
+click(at(289, 34))
 assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
 
 -- A button says what it does while the pointer is over it, and only then.
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
 for x, label in pairs({ [24] = "Pause", [60] = "Mute", [148] = "Subtitles", [184] = "Second subtitles",
-        [220] = "Audio track", [256] = "PL subtitles at the bottom", [292] = "EN subtitles at the top", [328] = "Previous file",
+        [220] = "Audio track", [256] = "Both: PL below, EN above (n)", [328] = "Previous file",
         [364] = "Playlist", [400] = "Next file", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
@@ -643,5 +643,18 @@ move(576, 738); down(); up()
 -- The point is 48 of the track's 106 units above its bottom (y 786).
 assert(math.abs(props.volume - 100 * 48 / 106) < 0.01, "the slider did not take the click: " .. props.volume)
 assert(routed() == sections["iina-osc-volume"].keys, "the panel's section comes first")
+
+-- The icon turns on both languages; EN stands over PL beside it.
+fresh()
+props["track-list"] = TRACKS
+move(at(256, 26))
+click(at(256, 26))
+assert(subs() == "3 4 100 0", "both button on: " .. subs())
+click(at(256, 26))
+assert(subs() == "no no 100 0", "both button off: " .. subs())
+for y, label in pairs({ [18] = "EN subtitles at the top", [34] = "PL subtitles at the bottom" }) do
+    move(at(289, y))
+    assert(overlay.data:match("}([%a][^\n{}]*)$") == label, "tooltip at height " .. y)
+end
 
 print("ok")

@@ -145,7 +145,10 @@ local function layout()
         -- 14 between icons; the slider has no padding, so 9 on its sides
         -- leaves 14 there too.
         play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-        subs = button(132), subs2 = button(168), audio = button(204), below = button(240), above = button(276),
+        subs = button(132), subs2 = button(168), audio = button(204), dual = button(240),
+        -- EN over PL, as their subtitles stand on the screen, beside the icon
+        -- that turns on both.
+        above = box(274, 10, 30, 16), below = box(274, 26, 30, 16),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
@@ -156,7 +159,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "vmute", "mute", "play", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+local BUTTONS = { "vmute", "mute", "play", "dual", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
 -- The vertical slider is drawn over the panel, so it comes first.
 local function hit(l, x, y)
     if inside(l.bar, x, y) then
@@ -333,6 +336,9 @@ local function icon_set()
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
             line({ 20, 8, 20, 16 })),
         subs = join(frame(), line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
+        -- Both tracks at once: a line of each, above and below.
+        dual = join(frame(), line({ 6.5, 8.5, 10, 8.5 }), line({ 14, 8.5, 17.5, 8.5 }),
+            line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
         subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
@@ -501,6 +507,10 @@ local TIPS = {
     subs = function() return "Subtitles" end,
     subs2 = function() return "Second subtitles" end,
     audio = function() return "Audio track" end,
+    dual = function()
+        local key = opts.dual_key ~= "" and " (" .. opts.dual_key .. ")" or ""
+        return "Both: " .. language("below") .. " below, " .. language("above") .. " above" .. key
+    end,
     below = function() return language("below") .. " subtitles at the bottom" end,
     above = function() return language("above") .. " subtitles at the top" end,
     prev = function() return "Previous file" end,
@@ -561,14 +571,14 @@ local function draw_panel(out, l)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "dual", "prev", "list", "next" }) do
         button(name, ICONS[name])
     end
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
     -- A language's button is white while its subtitles are shown, else grey.
     for _, name in ipairs({ "below", "above" }) do
         local b = l[name]
-        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 16 * s, shown(name) and WHITE or "808080",
+        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 13 * s, shown(name) and WHITE or "808080",
             language(name))
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
@@ -733,6 +743,7 @@ local function toggle_place(name)
 end
 
 local ACTIONS = {
+    dual = toggle_dual_subs,
     below = function() toggle_place("below") end,
     above = function() toggle_place("above") end,
     mute = function() mp.commandv("cycle", "mute") end,
