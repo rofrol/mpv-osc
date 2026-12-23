@@ -82,12 +82,16 @@ ends; it parts before the red line.
   chapter marks, playlist and fullscreen on its right.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
-- The icon beside them turns both on or off, like the `n` key; EN stands over PL
-  as their subtitles do on the screen.
-- The PL button shows or hides Polish subtitles at the bottom, the EN button
-  English ones at the top; a button is white while its subtitles show, else grey. The `n`
-  key does both at once. The languages, which also name the buttons, and the key
-  are options.
+- The icon beside them, like the `n` key, shows both languages in a floating
+  panel: over each EN line a smaller PL line, in place of mpv's own subtitles.
+  EN is as large as mpv's subtitles are (`sub-font-size`, `sub-scale`). Drag the
+  panel to move it and double-click it to put it back; while the controller is
+  over it, it stands above. The two tracks break lines on their own, so the PL
+  text is dealt over as many lines as the EN one has.
+- The PL button shows or hides Polish subtitles, the EN button English ones; a
+  button is white while its subtitles show, else grey. Without the panel PL
+  stands at the bottom and EN at the top. The languages, which also name the
+  buttons, and the key are options.
 
 ## Options
 
