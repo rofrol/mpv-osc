@@ -330,10 +330,16 @@ for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
 end
 -- The fullscreen icon (from x 995), two arrows without a frame, shows the state:
 -- their tips reach its corners (the point of (2,2) of the grid) outside
--- fullscreen, and near its middle (the point of (11,11)) in it. It changes with
+-- fullscreen, and near its middle (the point of (10,10)) in it. It changes with
 -- the property, without the pointer.
-local function outwards() return has("996.8 715.3") and not has("1005.1 723.6") end
-local function inwards() return has("1005.1 723.6") and not has("996.8 715.3") end
+-- The heads' sides end, and the inward tips stay, apart enough: a side of a
+-- corner arrow ends at x 9.5 of the grid, and no inward tip reaches (11,11).
+local function outwards()
+    return has("996.8 715.3") and has("1003.7 715.3") and not has("1004.2 722.7")
+end
+local function inwards()
+    return has("1004.2 722.7") and not has("1005.1 723.6") and not has("996.8 715.3")
+end
 assert(outwards(), "arrows do not point outwards")
 props.fullscreen = true
 observers.fullscreen("fullscreen", true)

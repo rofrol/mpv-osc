@@ -321,8 +321,8 @@ local function icon_set()
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         -- Two arrows: outwards to enter fullscreen, inwards to leave it.
-        full = join(arrow(3, 3, 7, 7), arrow(21, 21, -7, -7)),
-        unfull = join(arrow(10, 10, -7, -7), arrow(14, 14, 7, 7)),
+        full = join(arrow(3, 3, 5.5, 5.5), arrow(21, 21, -5.5, -5.5)),
+        unfull = join(arrow(9, 9, -6, -6), arrow(15, 15, 6, 6)),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
     }
