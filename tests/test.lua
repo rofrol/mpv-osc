@@ -6,6 +6,7 @@ local said
 local now = 0
 local fade
 local overlay
+local sub_overlay -- the subtitle panel's
 
 local function reset(saved, fade_duration)
     commands, observers, handlers, messages, areas = {}, {}, {}, {}, {}
@@ -19,8 +20,22 @@ local function reset(saved, fade_duration)
     end
     overlay = { update = function(self) self.shown = true end, remove = function(self) self.shown = false end }
 
+    sub_overlay = { update = overlay.update, remove = overlay.remove }
+    -- libass measures: a line is 10 wide per byte of text, as high as its size.
+    local measure = { update = function(self)
+        local x, y = self.data:match("\\pos%(([%d.]+),([%d.]+)%)")
+        local body = self.data:match("^%b{}(.*)$")
+        local width, height = 0, 0
+        for line in (body .. "\\N"):gmatch("(.-)\\N") do
+            local size, str = line:match("^{\\fs([%d.]+)}(.*)$")
+            width, height = math.max(width, 10 * #str), height + tonumber(size)
+        end
+        return { x0 = x - width / 2, y0 = y - height, x1 = x + width / 2, y1 = tonumber(y) }
+    end }
+    local overlays = { overlay, sub_overlay, measure }
     local mp = {}
-    function mp.create_osd_overlay() return overlay end
+    function mp.create_osd_overlay() return table.remove(overlays, 1) end
+    function mp.get_property(n, d) if props[n] == nil then return d end return tostring(props[n]) end
     function mp.get_time() return now end
     function mp.get_osd_size() return 1600, 900 end
     function mp.get_property_number(n, d) return tonumber(props[n]) or d end
@@ -41,7 +56,7 @@ local function reset(saved, fade_duration)
     function mp.register_script_message(n, f) messages[n] = f end
     function mp.add_key_binding(key, name, f, flags)
         if name == "dual-subs" then assert(key == "n", "dual subtitles key: " .. tostring(key)) end
-        local wants = name == "left" or name == "bar-left" or name:match("^wheel") ~= nil
+        local wants = name == "left" or name == "bar-left" or name == "sub-left" or name:match("^wheel") ~= nil
         assert(wants == ((flags and flags.complex) == true), name)
         handlers[name] = f
     end
@@ -84,7 +99,8 @@ local function reset(saved, fade_duration)
             local vx, vy = s:match('"vx":([%d.]+),"vy":([%d.]+)')
             if x then
                 return { x = tonumber(x), y = tonumber(y), vx = tonumber(vx), vy = tonumber(vy),
-                    style = s:match('"style":"(%a+)"'), chapters = ({ ["true"] = true, ["false"] = false })[s:match('"chapters":(%a+)')] }
+                    style = s:match('"style":"(%a+)"'),
+                    sx = tonumber(s:match('"sx":([%d.]+)')), sy = tonumber(s:match('"sy":([%d.]+)')), chapters = ({ ["true"] = true, ["false"] = false })[s:match('"chapters":(%a+)')] }
             end
             local w, h = s:match('"width":(%d+),"height":(%d+)')
             if w then return { width = tonumber(w), height = tonumber(h) } end
@@ -93,10 +109,12 @@ local function reset(saved, fade_duration)
         format_json = function(t)
             assert(type(t.chapters) == "boolean", "chapters saved as a " .. type(t.chapters))
             for key in pairs(t) do
-                assert(key == "x" or key == "y" or key == "vx" or key == "vy" or key == "chapters", "saved field: " .. key)
+                assert(key == "x" or key == "y" or key == "vx" or key == "vy" or key == "chapters"
+                    or key == "sx" or key == "sy", "saved field: " .. key)
             end
-            return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f,"chapters":%s}', t.x, t.y, t.vx, t.vy,
-                tostring(t.chapters))
+            local place = t.sx and string.format(',"sx":%f,"sy":%f', t.sx, t.sy) or ""
+            return string.format('{"x":%f,"y":%f,"vx":%f,"vy":%f,"chapters":%s%s}', t.x, t.y, t.vx, t.vy,
+                tostring(t.chapters), place)
         end,
     }
     dofile("iina-osc.lua")
@@ -524,33 +542,31 @@ local function subs()
     return string.format("%s %s %s %s", tostring(props.sid), tostring(props["secondary-sid"]),
         tostring(props["sub-pos"]), tostring(props["secondary-sub-pos"]))
 end
+local function hidden() return props["sub-visibility"] == false and props["secondary-sub-visibility"] == false end
+local function visible() return props["sub-visibility"] == true and props["secondary-sub-visibility"] == true end
 handlers["dual-subs"]()
-assert(subs() == "3 4 100 0", "dual key on: " .. subs())
-assert(props["sub-visibility"] == true and props["secondary-sub-visibility"] == true, "dual subtitles hidden")
+assert(subs() == "3 4 nil nil", "dual key on: " .. subs())
+assert(hidden(), "mpv's own subtitles show beside the panel")
 said = nil
 handlers["dual-subs"]()
-assert(subs() == "no no 100 0" and said == "Subtitles off", "second press leaves subtitles: " .. subs())
+assert(subs() == "no no nil nil" and said == "Subtitles off", "second press leaves subtitles: " .. subs())
+assert(visible(), "subtitles left hidden")
+-- Both shown by mpv itself are not "on": the button moves them into the panel.
+props.sid, props["secondary-sid"] = 3, 4
 handlers["dual-subs"]()
-assert(subs() == "3 4 100 0", "dual key: " .. subs())
--- Another layout or hidden subtitles are not "on": the button arranges them.
-props["secondary-sub-pos"] = 85
-handlers["dual-subs"]()
-assert(subs() == "3 4 100 0", "other layout turned off: " .. subs())
-props["sub-visibility"] = false
-handlers["dual-subs"]()
-assert(subs() == "3 4 100 0" and props["sub-visibility"] == true, "hidden subtitles turned off: " .. subs())
+assert(subs() == "3 4 nil nil" and hidden(), "shown subtitles turned off: " .. subs())
 -- The languages the other way round are swapped.
 props.sid, props["secondary-sid"] = 4, 3
 handlers["dual-subs"]()
-assert(subs() == "3 4 100 0", "swapped tracks: " .. subs())
+assert(subs() == "3 4 nil nil", "swapped tracks: " .. subs())
 -- With one language missing the other still shows, and it is said.
 fresh()
 props["track-list"] = { { type = "sub", id = 7, lang = "pol" } }
 said = nil
 handlers["dual-subs"]()
-assert(subs() == "7 no 100 0" and said == "No subtitles in en,eng", "one language: " .. subs())
+assert(subs() == "7 no nil nil" and hidden() and said == "No subtitles in en,eng", "one language: " .. subs())
 handlers["dual-subs"]()
-assert(subs() == "no no 100 0", "one language stays on: " .. subs())
+assert(subs() == "no no nil nil" and visible(), "one language stays on: " .. subs())
 -- With neither nothing changes.
 fresh()
 props["track-list"] = { { type = "sub", id = 5, lang = "fre" }, { type = "sub", id = 6 } }
@@ -601,7 +617,7 @@ assert(said == "No subtitles in pl,pol", "missing language: " .. tostring(said))
 fresh()
 local function tip(x) move(at(x, 26)); return overlay.data:match("}([%a][^\n{}]*)$") end
 for x, label in pairs({ [230] = "Pause", [24] = "Subtitles", [60] = "Second subtitles",
-        [328] = "Audio track", [96] = "Both: PL below, EN above (n)", [190] = "Previous file",
+        [328] = "Audio track", [96] = "Both in a panel: PL over EN (n)", [190] = "Previous file",
         [270] = "Next file", [364] = "Show chapter marks", [400] = "Playlist", [436] = "Fullscreen" }) do
     assert(tip(x) == label, "tooltip at " .. x .. ": " .. tostring(tip(x)))
 end
@@ -700,9 +716,9 @@ fresh()
 props["track-list"] = TRACKS
 move(at(96, 26))
 click(at(96, 26))
-assert(subs() == "3 4 100 0", "both button on: " .. subs())
+assert(subs() == "3 4 nil nil", "both button on: " .. subs())
 click(at(96, 26))
-assert(subs() == "no no 100 0", "both button off: " .. subs())
+assert(subs() == "no no nil nil", "both button off: " .. subs())
 for y, label in pairs({ [18] = "EN subtitles at the top", [34] = "PL subtitles at the bottom" }) do
     move(at(132, y))
     assert(overlay.data:match("}([%a][^\n{}]*)$") == label, "tooltip at height " .. y)
@@ -756,5 +772,158 @@ expect("a panel reset", function() move(at(4, 4)); down(); key("MBTN_LEFT_DBL");
     '{"x":0.500000,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
 expect("a slider reset", function() move(at(130, 8)); move(1536, 330); down(); key("MBTN_LEFT_DBL"); up() end,
     '{"x":0.100000,"y":0.200000,"vx":0.970000,"vy":0.450000,"chapters":true}')
+
+-- The subtitle panel: over each EN line a smaller PL line.
+local function cue(pl, en)
+    props["sub-text"], props["secondary-sub-text"] = pl, en
+    observers["sub-text"]("sub-text", pl)
+end
+local function rows()
+    local out = {}
+    local body = sub_overlay.data:match("\n%b{}([^\n]*)$")
+    for row in (body .. "\\N"):gmatch("(.-)\\N") do
+        local size, str = row:match("^{\\fs([%d.]+)}(.*)$")
+        out[#out + 1] = (tonumber(size) > 35 and "BIG " or "small ") .. str
+    end
+    return table.concat(out, " | ")
+end
+local function sub_area() return areas["iina-osc-subs"] end
+local function panel_on(saved)
+    local file = fresh(saved)
+    props["track-list"], props["sub-font-size"] = TRACKS, 34
+    handlers["dual-subs"]()
+    return file
+end
+local file = panel_on()
+cue("", "")
+assert(sub_overlay.shown == false, "a panel without a cue")
+cue("Ala ma kota\nZosia ma psa", "Alice has a cat\nSophie has a dog")
+assert(sub_overlay.shown and rows() == "small Ala ma kota | BIG Alice has a cat | small Zosia ma psa | BIG Sophie has a dog",
+    "rows: " .. rows())
+-- 34 of 720 in a window 900 high is 42.5, as mpv's own; PL is 0.7 of it.
+assert(sub_overlay.data:find("\\fs42.5}Alice", 1, true) and sub_overlay.data:find("\\fs29.", 1, true),
+    "sizes: " .. sub_overlay.data)
+-- The box holds the text with a margin, its bottom at 0.96 of the window.
+local a = sub_area()
+assert(a[4] == 864 and a[1] < 800 - 80 and a[3] > 800 + 80 and a[2] < 864 - 142, "panel box: " .. table.concat(a, " "))
+cue("jeden dwa trzy cztery", "one two\nthree four")
+assert(rows() == "small jeden dwa | BIG one two | small trzy cztery | BIG three four", "dealt: " .. rows())
+cue("raz\ndwa\ntrzy", "all of it")
+assert(rows() == "small raz dwa trzy | BIG all of it", "joined: " .. rows())
+cue("", "only {this}")
+assert(rows():match("^BIG only \\") and not rows():match("small"), "EN alone: " .. rows())
+cue("tylko to", "")
+assert(rows() == "small tylko to", "PL alone: " .. rows())
+cue("", "")
+assert(not sub_overlay.shown and sub_area()[3] == 0, "an empty panel stays")
+-- mpv's own subtitles showing again (the v key) ends the panel.
+cue("a", "b")
+props["sub-visibility"] = true
+observers["sub-visibility"]()
+assert(not sub_overlay.shown and sub_area()[3] == 0, "panel beside mpv's subtitles")
+props["sub-visibility"] = false
+observers["sub-visibility"]()
+assert(sub_overlay.shown, "panel not back")
+
+-- Dragged, it is remembered by its bottom; the OSC need not show.
+-- The pointer brings the OSC up, and the panel stands above it.
+move(800, 650); down(); assert(pressed, "the subtitle panel takes no click")
+move(700, 450); up()
+assert(math.abs(sub_area()[4] - 494.5) < 0.01 and saved_in(file):find('"sx":0.437500,"sy":0.549444', 1, true),
+    "moved: " .. sub_area()[4] .. " " .. saved_in(file))
+assert(#commands == 0, "a drag of the panel did something else: " .. last())
+-- A longer cue grows it upwards.
+local low = sub_area()[2]
+cue("a\nb", "c\nd")
+assert(sub_area()[2] < low, "a longer cue did not grow the panel")
+assert(math.abs(sub_area()[4] - 494.5) < 0.01, "grown downwards")
+down(); up() -- the first click of the double one
+down(); key("MBTN_LEFT_DBL"); up()
+assert(math.abs(sub_area()[4] - 694.5) < 0.01 and not saved_in(file):find('"sx"', 1, true), "not reset: " .. saved_in(file))
+-- The saved place is taken again.
+panel_on('{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false,"sx":0.250000,"sy":0.500000}')
+cue("a", "b")
+assert(math.abs(sub_area()[4] - 450) < 0.01 and sub_area()[1] < 400 and sub_area()[3] > 400, "saved place ignored")
+-- While the OSC shows where the panel is, the panel stands above it.
+panel_on('{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false,"sx":0.500000,"sy":0.850000}')
+cue("jedna dluga linia napisu po polsku i jeszcze troche", "a long enough line of subtitles in English here")
+assert(math.abs(sub_area()[4] - 765) < 0.01, "not at its place: " .. sub_area()[4])
+move(at(130, 8))
+assert(math.abs(sub_area()[4] - 694.5) < 0.01, "under the OSC: " .. sub_area()[4])
+click(at(230, 26))
+assert(last() == "cycle pause", "the subtitle panel covers the OSC: " .. tostring(commands[#commands] and last()))
+move(10, 10); timer()
+assert(math.abs(sub_area()[4] - 765) < 0.01, "not back at its place: " .. sub_area()[4])
+move(at(130, 8))
+move(at(132, 34))
+assert(overlay.data:match("}([%a][^\n{}]*)$") == "PL subtitles", "PL tooltip in panel mode")
+move(at(132, 18))
+assert(overlay.data:match("}([%a][^\n{}]*)$") == "EN subtitles", "EN tooltip in panel mode")
+-- PL and EN pick what the panel shows, and are lit; mpv's own stay hidden.
+move(at(132, 34))
+assert(label_colour("PL") == "FFFFFF" and label_colour("EN") == "FFFFFF", "buttons grey with the panel on")
+click(at(132, 34))
+assert(tostring(props.sid) == "no" and props["secondary-sid"] == 4 and props["sub-visibility"] == false
+    and props["secondary-sub-visibility"] == false, "PL off in the panel: " .. subs())
+click(at(132, 34))
+assert(props.sid == 3 and props["sub-visibility"] == false, "PL back in the panel: " .. subs())
+-- Another window's place of the panel is kept by a save of something else.
+local theirs = '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":true,"sx":0.600000,"sy":0.700000}'
+do
+    local path = fresh()
+    local f = assert(io.open(path, "w")); f:write((theirs:gsub("true", "false"))); f:close()
+    move(at(130, 8)); click(at(364, 26))
+    assert(saved_in(path) == theirs, "the panel's place lost: " .. saved_in(path))
+end
+
+-- With the panel's last track off, mpv's subtitles are visible again.
+panel_on()
+move(at(132, 34)); click(at(132, 34))
+assert(props["sub-visibility"] == false, "PL off ended the panel")
+click(at(132, 18))
+assert(props["sub-visibility"] == true and props["secondary-sub-visibility"] == true, "left hidden with no track")
+-- Picture subtitles have no text: mpv shows them itself, PL below and EN above.
+local PICTURE = { { type = "sub", id = 3, lang = "pl", codec = "hdmv_pgs_subtitle" },
+    { type = "sub", id = 4, lang = "en", codec = "subrip" } }
+fresh()
+props["track-list"], said = PICTURE, nil
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0" and props["sub-visibility"] == true and props["secondary-sub-visibility"] == true,
+    "pictures hidden: " .. subs())
+assert(said == "Picture subtitles: shown without the panel", "not said: " .. tostring(said))
+handlers["dual-subs"]()
+assert(subs() == "no no 100 0" and said == "Subtitles off", "pictures not turned off: " .. subs())
+-- A picture track picked while the panel is on ends it.
+panel_on()
+cue("a", "b")
+assert(sub_overlay.shown, "no panel to leave")
+props["track-list"] = { PICTURE[1], TRACKS[5] }
+observers["track-list"]()
+assert(props["sub-visibility"] == true and not sub_overlay.shown, "picture track hidden by the panel")
+-- A text track comes before a picture one of the same language.
+fresh()
+props["track-list"] = { PICTURE[1], { type = "sub", id = 8, lang = "pl", codec = "subrip", forced = true } }
+handlers["dual-subs"]()
+assert(tonumber(props.sid) == 8, "a picture track preferred: " .. tostring(props.sid))
+-- Every EN line gets a PL one while there are words enough.
+panel_on()
+cue("a b cccccccccccccccc", "one\ntwo\nthree")
+assert(rows() == "small a | BIG one | small b | BIG two | small cccccccccccccccc | BIG three", "uneven: " .. rows())
+-- The OSC dragged sideways off the panel lets it back to its place.
+panel_on('{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false,"sx":0.200000,"sy":0.850000}')
+cue("a", "b")
+move(at(130, 8))
+assert(math.abs(sub_area()[4] - 765) < 0.01, "lifted beside the OSC")
+move(at(4, 4)); down(); move(at(4 - 400, 4)); up()
+assert(math.abs(sub_area()[4] - 694.5) < 0.01, "not lifted over the OSC: " .. sub_area()[4])
+-- Another window's reset of the panel's place is not undone.
+do
+    local path = panel_on('{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":false,"sx":0.300000,"sy":0.500000}')
+    local f = assert(io.open(path, "w"))
+    f:write('{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":false}'); f:close()
+    move(at(130, 8)); click(at(364, 26))
+    assert(saved_in(path) == '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":true}',
+        "the reset place came back: " .. saved_in(path))
+end
 
 print("ok")

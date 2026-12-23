@@ -3,6 +3,7 @@
 -- icons and rounded icon frames. Under the pointer the timeline shows a faint
 -- line along its bottom, from where it starts to where it ends.
 -- Drag the panel by its background; double-click the background to reset it.
+-- Both languages show in a panel of their own, moved the same way.
 
 local mp = require "mp"
 local msg = require "mp.msg"
@@ -33,6 +34,10 @@ local TIMELINE_H = 30
 local BAR_W, BAR_H = 38, 172
 
 local overlay = mp.create_osd_overlay("ass-events")
+local sub_overlay = mp.create_osd_overlay("ass-events")
+-- Never shown: libass measures the text on it, for the panel's size.
+local sub_measure = mp.create_osd_overlay("ass-events")
+sub_measure.compute_bounds, sub_measure.hidden = true, true
 local thumbfast = { width = 0, height = 0, disabled = true }
 
 local state = {
@@ -86,24 +91,34 @@ local function load_position()
             state.bar = { x = clamp(data.vx, 0, 1), y = clamp(data.vy, 0, 1) }
         end
         state.chapters = data.chapters == true
+        if type(data.sx) == "number" and type(data.sy) == "number" then
+            state.sub = { x = clamp(data.sx, 0, 1), y = clamp(data.sy, 0, 1) }
+        end
     else
         msg.warn("ignoring unreadable " .. path)
     end
 end
 
--- Saves what changed here ("pos", "bar" or "chapters"). The rest stays as the
+-- Saves what changed here ("pos", "bar", "sub" or "chapters"). The rest stays as the
 -- file has it, which another mpv window may have written since this one read it.
 local function save_state(changed)
     local path = state_path()
     if not path then return end
     local record = { x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y,
         chapters = state.chapters }
+    -- The subtitle panel has a place of its own only once it has been moved.
+    if state.sub then record.sx, record.sy = state.sub.x, state.sub.y end
     local disk = read_state(path) or {}
     if changed ~= "pos" and type(disk.x) == "number" and type(disk.y) == "number" then
         record.x, record.y = disk.x, disk.y
     end
     if changed ~= "bar" and type(disk.vx) == "number" and type(disk.vy) == "number" then
         record.vx, record.vy = disk.vx, disk.vy
+    end
+    -- A file without the panel's place is another window's reset of it.
+    if changed ~= "sub" and type(disk.x) == "number" then
+        local placed = type(disk.sx) == "number" and type(disk.sy) == "number"
+        record.sx, record.sy = placed and disk.sx or nil, placed and disk.sy or nil
     end
     if changed ~= "chapters" and type(disk.chapters) == "boolean" then record.chapters = disk.chapters end
     -- A name of its own, so two windows never write one temporary file.
@@ -167,6 +182,7 @@ local function layout()
         above = box(117, 10, 30, 16), below = box(117, 26, 30, 16),
         audio = button(312), chapters = button(348), list = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
+        sub = state.sub_box, -- the subtitle panel as drawn, in OSD pixels
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
     }
 end
@@ -456,6 +472,8 @@ local function draw_preview(out, l)
 end
 
 local SECTION = "iina-osc"
+local SUB_SECTION = SECTION .. "-subs"
+local SUB_HOME = { x = 0.5, y = 0.96 } -- the subtitle panel: its middle and bottom
 local BAR_SECTION = SECTION .. "-volume"
 
 local function stop_fade()
@@ -505,15 +523,144 @@ local function speaks(track, languages)
     return false
 end
 
+-- The two languages show in their panel while mpv's own subtitles are hidden in
+-- both places. It is read from mpv, which keeps these per file.
+local function in_panel()
+    return not mp.get_property_bool("sub-visibility", true)
+        and not mp.get_property_bool("secondary-sub-visibility", true)
+        and (mp.get_property_number("sid") or mp.get_property_number("secondary-sid")) ~= nil
+end
+
+-- Subtitles that are pictures have no text for the panel.
+local PICTURES = { hdmv_pgs_subtitle = true, dvd_subtitle = true, dvb_subtitle = true, xsub = true }
+
+-- Whether either place shows a picture track.
+local function picture_shown()
+    local sid, second = mp.get_property_number("sid"), mp.get_property_number("secondary-sid")
+    for _, track in ipairs(mp.get_property_native("track-list") or {}) do
+        if track.type == "sub" and (track.id == sid or track.id == second) and PICTURES[track.codec] then
+            return true
+        end
+    end
+    return false
+end
+
+-- Hands the subtitles back to mpv: PL at the bottom, EN at the top.
+local function leave_panel()
+    for _, place in pairs(PLACES) do
+        mp.set_property_number(place.pos, place.at)
+        mp.set_property_bool(place.visible, true)
+    end
+end
+
 -- Whether the place shows its language now.
 local function shown(name)
     local place = PLACES[name]
     local id = mp.get_property_number(place.id)
-    if not id or not mp.get_property_bool(place.visible, true) then return false end
+    if not id or not (in_panel() or mp.get_property_bool(place.visible, true)) then return false end
     for _, track in ipairs(mp.get_property_native("track-list") or {}) do
         if track.type == "sub" and track.id == id then return speaks(track, opts[place.option]) end
     end
     return false
+end
+
+local function lines_of(text)
+    local lines = {}
+    for line in (text or ""):gmatch("[^\r\n]+") do
+        if line:match("%S") then lines[#lines + 1] = line end
+    end
+    return lines
+end
+
+-- `text` in `n` lines of about one length: its own lines when it has `n`.
+local function in_lines(text, n)
+    local own = lines_of(text)
+    if #own == n or n == 0 then return own end
+    local words = {}
+    for word in table.concat(own, " "):gmatch("%S+") do words[#words + 1] = word end
+    local total = #table.concat(words, " ")
+    local lines, line = {}, nil
+    local used = 0
+    for i, word in ipairs(words) do
+        -- A word goes to the next line when its middle is past this one's share,
+        -- or when the words left are only as many as the lines still empty.
+        if line and #lines < n - 1
+            and (used + #word / 2 > total * (#lines + 1) / n or #words - i < n - 1 - #lines) then
+            lines[#lines + 1] = line
+            line = nil
+        end
+        line = line and (line .. " " .. word) or word
+        used = used + #word + 1
+    end
+    lines[#lines + 1] = line
+    return lines
+end
+
+local sub_drawn -- what the subtitle panel shows now, to draw it only on a change
+
+local function hide_subs()
+    sub_drawn, state.sub_box = nil, nil
+    mp.set_mouse_area(0, 0, 0, 0, SUB_SECTION)
+    sub_overlay:remove()
+end
+
+-- The subtitle panel: over each line of the upper language (EN) the line of the
+-- lower one (PL), smaller. The two tracks break their lines on their own, so the
+-- smaller text is dealt over as many lines as the larger has.
+local function render_subs()
+    local w, h = mp.get_osd_size()
+    if not (w and w > 0 and h > 0) or not in_panel() then return hide_subs() end
+    -- Whatever selected them, pictures can only be shown by mpv.
+    if picture_shown() then
+        leave_panel()
+        return hide_subs()
+    end
+    local upper = lines_of(mp.get_property("secondary-sub-text", ""))
+    local lower = in_lines(mp.get_property("sub-text", ""), #upper)
+    if #upper == 0 and #lower == 0 then return hide_subs() end
+    -- The size mpv gives the subtitles, which scale with the window's height.
+    local size = h / 720 * mp.get_property_number("sub-font-size", 38) * mp.get_property_number("sub-scale", 1)
+    local font = mp.get_property("sub-font", "sans-serif")
+    local lines = {}
+    for i = 1, math.max(#upper, #lower) do
+        if lower[i] then lines[#lines + 1] = string.format("{\\fs%.1f}%s", size * 0.7, escape(lower[i])) end
+        if upper[i] then lines[#lines + 1] = string.format("{\\fs%.1f}%s", size, escape(upper[i])) end
+    end
+    local body = table.concat(lines, "\\N")
+    local at = state.sub or SUB_HOME
+    -- While the OSC shows, the panel stands clear of it, unless it is being dragged.
+    local l = state.visible and not (state.press and state.press.key == "sub") and layout()
+    local over = l and l.panel
+    local key = table.concat({ body, font, w, h, at.x, at.y,
+        over and table.concat({ over.x0, over.y0, over.x1, over.y1 }, " ") or "" }, "\n")
+    if key == sub_drawn then return end
+    sub_drawn = key
+    local pad = size * 0.35
+    local function event(x, y)
+        return string.format("{\\an2\\pos(%.1f,%.1f)\\fn%s\\bord0\\shad0\\1c&HFFFFFF&}%s", x, y, font, body)
+    end
+    sub_measure.res_x, sub_measure.res_y, sub_measure.data = w, h, event(w / 2, h / 2)
+    local b = sub_measure:update()
+    if not (b and b.x1 and b.x1 > b.x0) then return hide_subs() end
+    local pw, ph = b.x1 - b.x0 + 2 * pad, b.y1 - b.y0 + 2 * pad
+    local cx = clamp(at.x * w, pw / 2, w - pw / 2)
+    local y1 = clamp(at.y * h, ph, h)
+    local p = l and l.panel
+    if p and cx - pw / 2 < p.x1 and cx + pw / 2 > p.x0 and y1 > p.y0 and y1 - ph < p.y1 then
+        y1 = math.max(ph, p.y0 - 4 * l.s)
+    end
+    state.sub_box = { x0 = cx - pw / 2, y0 = y1 - ph, x1 = cx + pw / 2, y1 = y1 }
+    local out = {}
+    local was = opacity
+    opacity = 1 -- the fade-out is the OSC's alone
+    rect(out, BLACK, opts.bg_alpha, state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, 6 * h / 720)
+    opacity = was
+    -- The text goes where the measured one would be, moved into the panel.
+    out[#out + 1] = event(w / 2 + (cx - (b.x0 + b.x1) / 2), h / 2 + (y1 - pad - b.y1))
+    sub_overlay.res_x, sub_overlay.res_y, sub_overlay.data = w, h, table.concat(out, "\n")
+    sub_overlay.z = -1 -- the OSC is drawn over it
+    sub_overlay:update()
+    mp.set_mouse_area(state.sub_box.x0, state.sub_box.y0, state.sub_box.x1, y1, SUB_SECTION)
 end
 
 -- What a button does, as its tooltip says it.
@@ -525,10 +672,10 @@ local TIPS = {
     audio = function() return "Audio track" end,
     dual = function()
         local key = opts.dual_key ~= "" and " (" .. opts.dual_key .. ")" or ""
-        return "Both: " .. language("below") .. " below, " .. language("above") .. " above" .. key
+        return "Both in a panel: " .. language("below") .. " over " .. language("above") .. key
     end,
-    below = function() return language("below") .. " subtitles at the bottom" end,
-    above = function() return language("above") .. " subtitles at the top" end,
+    below = function() return language("below") .. " subtitles" .. (in_panel() and "" or " at the bottom") end,
+    above = function() return language("above") .. " subtitles" .. (in_panel() and "" or " at the top") end,
     prev = function() return "Previous file" end,
     chapters = function() return state.chapters and "Hide chapter marks" or "Show chapter marks" end,
     list = function() return "Playlist" end,
@@ -659,6 +806,7 @@ local function render()
         mp.set_mouse_area(0, 0, 0, 0, SECTION)
         mp.set_mouse_area(0, 0, 0, 0, BAR_SECTION)
     end
+    render_subs() -- the OSC showing or going moves them
     if not l then
         clear_thumb()
         overlay:remove()
@@ -684,7 +832,8 @@ local function subtitle(languages, current, taken)
     local best, best_rank
     for _, track in ipairs(mp.get_property_native("track-list") or {}) do
         if track.type == "sub" and track.id ~= taken and speaks(track, languages) then
-            local rank = (track.forced and 4 or 0) + (track["hearing-impaired"] and 2 or 0)
+            -- Text before pictures, which the panel cannot show.
+            local rank = (PICTURES[track.codec] and 8 or 0) + (track.forced and 4 or 0) + (track["hearing-impaired"] and 2 or 0)
                 + (track.id == current and 0 or 1)
             if not best or rank < best_rank then best, best_rank = track.id, rank end
         end
@@ -692,8 +841,8 @@ local function subtitle(languages, current, taken)
     return best
 end
 
--- Turns on the two languages, one at the bottom and one at the top; turns the
--- subtitles off when they are on in just that way.
+-- Turns on the two languages in their panel; turns the subtitles off when they
+-- are on in just that way.
 local function toggle_dual_subs()
     local sid, second = mp.get_property_number("sid"), mp.get_property_number("secondary-sid")
     local bottom = subtitle(opts.dual_bottom, sid)
@@ -702,25 +851,27 @@ local function toggle_dual_subs()
         mp.osd_message(string.format("No subtitles in %s or %s", opts.dual_bottom, opts.dual_top))
         return
     end
-    local on = sid == bottom and second == top
+    -- Picture subtitles are on where leave_panel puts them, in mpv's own places.
+    local on = sid == bottom and second == top and (in_panel() or picture_shown()
         and mp.get_property_bool("sub-visibility", true)
         and mp.get_property_bool("secondary-sub-visibility", true)
         and mp.get_property_number("sub-pos") == 100
-        and mp.get_property_number("secondary-sub-pos") == 0
+        and mp.get_property_number("secondary-sub-pos") == 0)
     -- Both off first: mpv does not select a track that the other one shows.
     mp.set_property("sid", "no")
     mp.set_property("secondary-sid", "no")
+    mp.set_property_bool("sub-visibility", on)
+    mp.set_property_bool("secondary-sub-visibility", on)
     if on then
         mp.osd_message("Subtitles off")
         return
     end
     if bottom then mp.set_property_number("sid", bottom) end
     if top then mp.set_property_number("secondary-sid", top) end
-    mp.set_property_bool("sub-visibility", true)
-    mp.set_property_bool("secondary-sub-visibility", true)
-    mp.set_property_number("sub-pos", 100)
-    mp.set_property_number("secondary-sub-pos", 0)
-    if not (bottom and top) then
+    if picture_shown() then
+        leave_panel()
+        mp.osd_message("Picture subtitles: shown without the panel")
+    elseif not (bottom and top) then
         mp.osd_message("No subtitles in " .. (bottom and opts.dual_top or opts.dual_bottom))
     end
 end
@@ -732,8 +883,11 @@ mp.add_key_binding(opts.dual_key ~= "" and opts.dual_key or nil, "dual-subs", to
 local function toggle_place(name)
     local place = PLACES[name]
     local other = PLACES[name == "below" and "above" or "below"]
+    local panel = in_panel() -- it shows the places' tracks; mpv's own stay hidden
     if shown(name) then
         mp.set_property(place.id, "no")
+        -- With the panel's last track off, mpv shows what is picked next.
+        if panel and not mp.get_property_number(other.id) then leave_panel() end
         return
     end
     local track = subtitle(opts[place.option], mp.get_property_number(place.id))
@@ -744,6 +898,7 @@ local function toggle_place(name)
     -- mpv does not select a track that the other place shows.
     if mp.get_property_number(other.id) == track then mp.set_property(other.id, "no") end
     mp.set_property_number(place.id, track)
+    if panel then return end
     mp.set_property_bool(place.visible, true)
     mp.set_property_number(place.pos, place.at)
 end
@@ -773,12 +928,15 @@ local function drag_to(l, x, y)
     if not press.moved and math.abs(x - press.x) <= 3 * l.s and math.abs(y - press.y) <= 3 * l.s then
         return
     end
-    local box = l[press.box]
+    local box = press.size or l[press.box]
     local pw, ph = box.x1 - box.x0, box.y1 - box.y0
     local cx = clamp(x - press.dx, pw / 2, l.w - pw / 2)
     local cy = clamp(y - press.dy, ph / 2, l.h - ph / 2)
+    -- The subtitle panel is kept by its bottom: its height follows the text.
+    if press.key == "sub" then cy = cy + ph / 2 end
     state[press.key] = { x = cx / l.w, y = cy / l.h }
     press.moved = true
+    if press.key == "sub" then render_subs() end
 end
 
 local function apply_press(l)
@@ -833,6 +991,16 @@ local function on_left(event, routed)
     refresh_mouse()
     if event.event == "down" then
         local l = layout()
+        if routed == "sub" then
+            local b = l and state.sub_box
+            if not b then return end
+            state.press = {
+                kind = "drag", box = "sub", key = "sub", size = b, origin = state.sub,
+                x = state.mouse.x, y = state.mouse.y,
+                dx = state.mouse.x - (b.x0 + b.x1) / 2, dy = state.mouse.y - (b.y0 + b.y1) / 2,
+            }
+            return
+        end
         if not (l and state.visible) then return end
         -- mpv routed the click here, so it is on that box even if the pointer
         -- has moved off it since, onto the other one too.
@@ -875,6 +1043,15 @@ local function on_double()
     end
 end
 
+local function on_sub_double()
+    if not state.dragged then
+        state.press = nil -- the second click has already started a drag
+        state.sub = nil
+        save_state("sub")
+        render_subs()
+    end
+end
+
 local function on_wheel(direction, event)
     if event.event == "up" then return end
     direction = direction * (event.scale or 1)
@@ -905,6 +1082,15 @@ do
         mp.add_key_binding(nil, h[2], h[3], h[4])
     end
     mp.add_key_binding(nil, "bar-left", function(e) on_left(e, "bar") end, { complex = true })
+    -- The subtitle panel takes only the button that drags it. Enabled first: the
+    -- OSC's sections win where they overlap, as the OSC is drawn on top.
+    mp.add_key_binding(nil, "sub-left", function(e) on_left(e, "sub") end, { complex = true })
+    mp.add_key_binding(nil, "sub-double", on_sub_double)
+    mp.commandv("define-section", SUB_SECTION, string.format(
+        "MBTN_LEFT script-binding %s/sub-left\nMBTN_LEFT_DBL script-binding %s/sub-double\n",
+        mp.get_script_name(), mp.get_script_name()), "force")
+    mp.set_mouse_area(0, 0, 0, 0, SUB_SECTION)
+    mp.commandv("enable-section", SUB_SECTION)
     -- The same keys in both, but a click tells which box it was on. The vertical
     -- slider's section is enabled last: where the two overlap, mpv prefers it,
     -- as it is drawn on top.
@@ -974,11 +1160,13 @@ mp.observe_property("mouse-pos", "native", function(_, mouse)
 end)
 
 local function redraw()
+    render_subs()
     if state.visible then render() end
 end
 
 -- A resize can move the panel away from a resting pointer.
 mp.observe_property("osd-dimensions", "native", function()
+    render_subs()
     if state.visible then
         restart_hide_timer()
         render()
@@ -987,7 +1175,7 @@ end)
 
 for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chapter-list",
     "display-hidpi-scale", "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility",
-    "track-list" }) do
+    "track-list", "sub-text", "secondary-sub-text", "sub-scale", "sub-font-size", "sub-font" }) do
     mp.observe_property(name, "native", redraw)
 end
 
