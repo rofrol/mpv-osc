@@ -1,10 +1,8 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
--- icons that take a colour under the pointer: "tint"; "track", the same with a
--- lighter timeline that shows its extent; and "glow", "tint" whose timeline
--- turns into "track"'s under the pointer; and "corners", "tint" that marks the
--- timeline's ends under the pointer; and "flush", "corners" with those marks at
--- the very edge; and "ends", with an upright line there instead.
+-- icons, and upright lines that mark the timeline's ends under the pointer:
+-- "ends", where an icon takes a colour under the pointer, and "mono", where the
+-- icons stay white.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -13,7 +11,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "tint",     -- "tint", "track", "glow", "corners", "flush" or "ends"
+    style = "ends",     -- "ends" or "mono"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -22,10 +20,10 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "flush", flush = "ends", ends = "tint" }
+local NEXT_STYLE = { ends = "mono", mono = "ends" }
 if not NEXT_STYLE[opts.style] then
-    msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
-    opts.style = "tint"
+    msg.warn("unknown style '" .. tostring(opts.style) .. "', using ends")
+    opts.style = "ends"
 end
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
@@ -431,8 +429,8 @@ local function padded(b, pad)
     return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
 end
 
--- The colour each button's icon takes under the pointer, written as ASS wants
--- it: blue, green, red.
+-- The colour each button's icon takes under the pointer in "ends", written as
+-- ASS wants it: blue, green, red.
 local HOVER_COLORS = {
     play = "76E622", mute = "FFB000", subs = "00D5FF", subs2 = "008CFF",
     audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
@@ -444,7 +442,7 @@ local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB0
 local LINE_COLOR = "0000FF"
 
 local function color_of(name, hovered)
-    return name == hovered and HOVER_COLORS[name] or WHITE
+    return opts.style == "ends" and name == hovered and HOVER_COLORS[name] or WHITE
 end
 
 -- The button under the pointer, or the one being pressed, is highlighted.
@@ -490,7 +488,7 @@ local function draw_panel(out, l)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         button(name, ICONS[name])
     end
-    local lit = hovered == "style"
+    local lit = opts.style == "ends" and hovered == "style"
     icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), ICONS.style)
     for i, paint in ipairs(ICONS.paints) do
         icon(out, lit and PAINT_COLORS[i] or WHITE, padded(l.style, 5 * s), paint)
@@ -522,45 +520,22 @@ local function draw_panel(out, l)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
     local m, press, at_seek = state.mouse, state.press
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
-    if opts.style == "track" or opts.style == "glow" and state.visible and at_seek then
-        rect(out, WHITE, 238, tl.x0, tl.y0, tl.x1, tl.y1, 2 * s)
-    end
     rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
         clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-    -- "corners" and "flush" mark where the timeline starts and ends: a bottom
-    -- corner at each, set in from the edge in "corners". In "flush" it lies on
-    -- the edge and follows the panel's rounded corner; "ends" has an upright
-    -- line there, as tall as the timeline.
-    if (opts.style == "corners" or opts.style == "flush" or opts.style == "ends") and state.visible and at_seek then
-        local function bar(x0, y0, x1, y1)
-            rect(out, WHITE, 160, math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1))
-        end
+    -- An upright line marks where the timeline starts and ends. It lies on the
+    -- panel's edge, and its bottom is the part of the panel's rounded corner
+    -- within the line.
+    if state.visible and at_seek then
         for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
             local x, dx, y = e[1], e[2], tl.y1
-            if opts.style == "corners" then
-                x, y = x + dx * 5 * s, y - 4 * s
-                bar(x, y - 1.2 * s, x + dx * 6 * s, y)
-                bar(x, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s)
-            elseif opts.style == "ends" then
-                -- The bottom is the part of the panel's corner within the line.
-                shape(out, WHITE, 160, 0, 0, function()
-                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
-                        x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
-                        x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
-                end)
-            else
-                local r, k = 2 * s, 0.9 * s -- the panel's corner, as rounded_path draws it
-                shape(out, WHITE, 160, 0, 0, function()
-                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f "
-                        .. "b %.1f %.1f %.1f %.1f %.1f %.1f",
-                        x, y - 6 * s, x + dx * 1.2 * s, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s,
-                        x + dx * 6 * s, y - 1.2 * s, x + dx * 6 * s, y, x + dx * r, y,
-                        x + dx * k, y, x, y - k, x, y - r)
-                end)
-            end
+            shape(out, WHITE, 160, 0, 0, function()
+                return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+                    x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
+                    x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
+            end)
         end
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.

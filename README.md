@@ -59,17 +59,13 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 The panel floats over the video: black, with slightly rounded corners, sharp
 icons, and a tall timeline with a red position line and chapter marks inside it.
-It borrows only the look of uosc. Under the pointer an icon takes its own colour,
-and the palette button shows a pink edge and paints in four colours. There are
-six styles, and that button goes through them: `tint` (the default); `track`,
-where the timeline is slightly lighter than the panel, so that its extent shows;
-`glow`, like `tint`, with the background of `track` only while the pointer is at
-the timeline or seeks; `corners`, like `tint`, with small corner marks at
-the bottom of both ends of the timeline at those times; `flush`, the same with
-the marks at the very edge; and `ends`, with an upright line at each edge
-instead. The choice is remembered
-and wins over the `style` option. Without a choice, `style=` in the options, or
-`--script-opts=iina-osc-style=glow`, picks one.
+It borrows only the look of uosc. While the pointer is at the timeline or seeks,
+an upright line marks each of its ends. There are two styles, and the palette
+button switches between them: `ends` (the default), where under the pointer an
+icon takes its own colour and the palette shows a pink edge and paints in four
+colours; and `mono`, where the icons stay white. The choice is remembered and
+wins over the `style` option. Without a choice, `style=` in the options, or
+`--script-opts=iina-osc-style=mono`, picks one.
 
 ## Use
 
@@ -87,7 +83,7 @@ and wins over the `style` option. Without a choice, `style=` in the options, or
 `~/.config/mpv/script-opts/iina-osc.conf`:
 
 ```
-style=tint
+style=ends
 scale=1
 hide_timeout=1.5
 seek_step=10
