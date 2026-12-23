@@ -2,7 +2,7 @@
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
 -- icons, and upright lines that mark the timeline's ends under the pointer:
 -- "ends", where an icon takes a colour under the pointer, and "mono", where the
--- icons stay white.
+-- icons stay white; and "round", "mono" with rounded icon corners.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -11,7 +11,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "ends",     -- "ends" or "mono"
+    style = "ends",     -- "ends", "mono" or "round"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -20,7 +20,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { ends = "mono", mono = "ends" }
+local NEXT_STYLE = { ends = "mono", mono = "round", round = "ends" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using ends")
     opts.style = "ends"
@@ -186,10 +186,14 @@ local function faded(alpha)
     return math.floor(255 - (255 - (alpha or 0)) * opacity + 0.5)
 end
 
-local function shape(out, color, alpha, x, y, path)
+-- `border` widens the shape by that much in its own colour, which rounds its
+-- corners.
+local function shape(out, color, alpha, x, y, path, border)
+    local edge = ""
+    if border then edge = string.format("\\3c&H%s&\\3a&H%02X&", color, faded(alpha)) end
     out[#out + 1] = string.format(
-        "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
-        color, faded(alpha), path(x, y))
+        "{\\an7\\pos(0,0)\\bord%s\\shad0\\1c&H%s&\\1a&H%02X&%s\\p1}%s{\\p0}",
+        border and string.format("%.2f", border) or "0", color, faded(alpha), edge, path(x, y))
 end
 
 local function rounded_path(x0, y0, x1, y1, r)
@@ -234,6 +238,23 @@ local function polygon(r, p)
             point(ex + (x - ex) * 0.55, ey + (y - ey) * 0.55) .. " " .. point(ex, ey)
     end
     return table.concat(parts, " ")
+end
+
+-- The clockwise polygon with every edge moved inwards by `d`.
+local function inset(d, p)
+    local n, q = #p / 2, {}
+    for i = 1, n do
+        local h, j = (i - 2) % n, i % n
+        local x, y = p[2 * i - 1], p[2 * i]
+        -- The directions of the edges that meet here.
+        local ax, ay, bx, by = x - p[2 * h + 1], y - p[2 * h + 2], p[2 * j + 1] - x, p[2 * j + 2] - y
+        local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+        ax, ay, bx, by = ax / la, ay / la, bx / lb, by / lb
+        -- Where the two moved edges cross: on the sum of their inward normals.
+        local reach = d / (1 + ax * bx + ay * by)
+        q[2 * i - 1], q[2 * i] = x - (ay + by) * reach, y + (ax + bx) * reach
+    end
+    return q
 end
 
 -- A line through the points, `width` thick with square ends and pointed (miter)
@@ -299,20 +320,58 @@ end
 
 local function join(...) return table.concat({ ... }, " ") end
 
+-- The "round" icons, in grid units: the border that rounds every corner and line
+-- end (at most half a line's width), and how far from a corner a line starts to
+-- bend and a filled shape to curve.
+local ROUNDING, BEND, CURVE = 0.95, 2.5, 1.5
+
+-- The line through the points with each corner bent: a curve from `d` before it
+-- to `d` after it. A path that ends where it starts stays closed.
+local function bend(d, p)
+    local n = #p / 2
+    local closed = n > 2 and math.abs(p[1] - p[#p - 1]) < 0.01 and math.abs(p[2] - p[#p]) < 0.01
+    local m, q = closed and n - 1 or n, {}
+    local function add(x, y) q[#q + 1], q[#q + 2] = x, y end
+    for i = 1, m do
+        local x, y = p[2 * i - 1], p[2 * i]
+        if not closed and (i == 1 or i == m) then
+            add(x, y)
+        else
+            local h, j = (i - 2) % m, i % m
+            local ax, ay, bx, by = p[2 * h + 1], p[2 * h + 2], p[2 * j + 1], p[2 * j + 2]
+            local da = math.min(d / math.sqrt((ax - x) ^ 2 + (ay - y) ^ 2), 0.5)
+            local db = math.min(d / math.sqrt((bx - x) ^ 2 + (by - y) ^ 2), 0.5)
+            local sx, sy = x + (ax - x) * da, y + (ay - y) * da
+            local ex, ey = x + (bx - x) * db, y + (by - y) * db
+            for k = 0, 4 do
+                local t = k / 4
+                local u = 1 - t
+                add(u * u * sx + 2 * u * t * x + t * t * ex, u * u * sy + 2 * u * t * y + t * t * ey)
+            end
+        end
+    end
+    if closed then add(q[1], q[2]) end
+    return q
+end
+
 -- One line weight for every icon; only play, pause and the speaker's body are
--- filled. No corner or line end is rounded.
-local function icon_set()
-    local function line(p) return stroke(2, p) end
+-- filled. With `r` 0 no corner or line end is rounded. Otherwise the set is for a
+-- border of `r` grid units: it is that much thinner all round, so that the border
+-- restores its size, and its corners are bent and curved.
+local function icon_set(r)
+    local function line(p) return stroke(2 - 2 * r, r > 0 and bend(BEND, p) or p) end
+    local function solid(p) return polygon(r > 0 and CURVE or 0, inset(r, p)) end
+    local function dot(x, y) return stroke(3 - 2 * r, { x, y, x, y }) end
 
     -- A screen-like frame.
     local function frame(x0, y0, x1, y1)
         return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 })
     end
 
-    local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
+    local SPEAKER = solid({ 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
     return {
-        play = polygon(0, { 6, 3, 21, 12, 6, 21 }),
-        pause = join(polygon(0, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(0, { 14, 3, 19, 3, 19, 21, 14, 21 })),
+        play = solid({ 6, 3, 21, 12, 6, 21 }),
+        pause = join(solid({ 5, 3, 10, 3, 10, 21, 5, 21 }), solid({ 14, 3, 19, 3, 19, 21, 14, 21 })),
         speaker = join(SPEAKER, line(arc(11, 12, 5.5, -45, 45)), line(arc(11, 12, 10, -48, 48))),
         muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
@@ -329,12 +388,11 @@ local function icon_set()
         -- A painter's palette, the style switch: its edge, and apart from it the
         -- paints, so that each can have a colour of its own.
         style = frame(2, 2, 22, 22),
-        paints = { stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
-            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 }) },
+        paints = { dot(7.5, 10), dot(12, 7), dot(16.5, 10), dot(14, 16.5) },
     }
 end
 
-local ICONS = icon_set()
+local SHARP, ROUND = icon_set(0), icon_set(ROUNDING)
 
 -- Scales an icon's 24x24 grid into `box`.
 local function icon(out, color, box, path)
@@ -343,7 +401,7 @@ local function icon(out, color, box, path)
         return (path:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y)
             return string.format("%.1f %.1f", box.x0 + x * sx, box.y0 + y * sy)
         end))
-    end)
+    end, opts.style == "round" and ROUNDING * sx or nil)
 end
 
 local function escape(str)
@@ -480,17 +538,18 @@ local function draw_panel(out, l)
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
     local hovered = draw_highlight(out, l)
 
+    local icons = opts.style == "round" and ROUND or SHARP
     local function button(name, path)
         icon(out, color_of(name, hovered), padded(l[name], 5 * s), path)
     end
-    button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    button("play", mp.get_property_bool("pause", false) and icons.play or icons.pause)
+    button("mute", mp.get_property_bool("mute", false) and icons.muted or icons.speaker)
     for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
-        button(name, ICONS[name])
+        button(name, icons[name])
     end
     local lit = opts.style == "ends" and hovered == "style"
-    icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), ICONS.style)
-    for i, paint in ipairs(ICONS.paints) do
+    icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), icons.style)
+    for i, paint in ipairs(icons.paints) do
         icon(out, lit and PAINT_COLORS[i] or WHITE, padded(l.style, 5 * s), paint)
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, color_of("subs2", hovered), "2")

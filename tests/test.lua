@@ -294,7 +294,7 @@ move(at(144, 26)); assert(has("Style: ends"), "an unknown style did not fall bac
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color", "tint", "track", "glow",
     "corners", "flush" }) do
-    for option, tip in pairs({ ends = "Style: ends", mono = "Style: mono" }) do
+    for option, tip in pairs({ ends = "Style: ends", mono = "Style: mono", round = "Style: round" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -349,7 +349,7 @@ local function colors_shown()
 end
 -- The opaque white shapes: the icons, among others.
 local function white() return select(2, overlay.data:gsub("\\1c&HFFFFFF&\\1a&H00&", "")) end
-for _, style in ipairs({ "ends", "mono" }) do
+for _, style in ipairs({ "ends", "mono", "round" }) do
     reset(nil, 0, style)
     -- The position line is red also without the pointer.
     move(at(130, 8))
@@ -358,7 +358,7 @@ for _, style in ipairs({ "ends", "mono" }) do
     for _, c in ipairs(COLORS) do
         move(at(c[1], 26))
         -- The icon; the second subtitle button also has its "2".
-        local expected = style == "mono" and 0 or c[1] == 220 and 2 or 1
+        local expected = style ~= "ends" and 0 or c[1] == 220 and 2 or 1
         assert(overlay.shown and colored(c[2]) == expected, style .. " at " .. c[1] .. ": " .. colored(c[2]))
         assert(shaped(c[2], "00") == (style == "ends"), style .. " icon at " .. c[1])
         -- What leaves white takes the colour; in "mono" all of it stays white.
@@ -413,6 +413,23 @@ for _, style in ipairs({ "ends", "mono" }) do
     assert(overlay.shown and lines() == 0, style .. ": end lines stay after the drag")
 end
 
+-- "round" borders every icon (play, mute, three of tracks, three of the
+-- playlist, fullscreen, the palette and its four paints: 14) in its own colour,
+-- by 0.95 grid units (0.87 px), draws it that much smaller and bends its corners;
+-- no other style borders anything.
+for _, style in ipairs({ "round", "ends", "mono" }) do
+    reset(nil, 0, style)
+    move(at(130, 8))
+    local bordered = select(2, overlay.data:gsub("\\bord0%.87\\shad0\\1c&HFFFFFF&\\1a&H00&\\3c&HFFFFFF&\\3a&H00&", ""))
+    local round = style == "round"
+    assert(overlay.shown and bordered == (round and 14 or 0), style .. ": bordered icons " .. bordered)
+    -- The pause bar's first vertex: in "round" inset to (5.95, 3.95) and curved
+    -- from 1.5 down its side. A frame's corner: pointed, or in "round" bent from
+    -- 2.5 before it, where the top edge ends at (19.5, 3.95).
+    assert(has("m 588.5 718.5") == round and has("m 587.6 716.2") == not round, style .. ": pause bar")
+    assert(has("796.9 717.1") == round and has("800.1 716.2") == not round, style .. ": frame")
+end
+
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its box (x 655..693), white, alpha ED hex.
 for _, level in ipairs({ 0, 50, 100 }) do
@@ -457,6 +474,9 @@ assert(saved_in(p):find('"style":"mono"', 1, true), "mono not saved")
 -- The pointer has not moved: the button is still under it.
 assert(has("Style: mono") and not has("\\1c&H553BFF&"), "not switched to mono")
 click(at(144, 26))
+assert(saved_in(p):find('"style":"round"', 1, true) and has("Style: round") and has("\\bord0.87"),
+    "not switched to round")
+click(at(144, 26))
 assert(saved_in(p):find('"style":"ends"', 1, true), "ends not saved")
 assert(has("Style: ends") and has("\\1c&H553BFF&"), "not switched to ends")
 move(at(24, 26))
@@ -489,7 +509,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"mono"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"mono"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
