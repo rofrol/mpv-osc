@@ -301,10 +301,16 @@ local function icon_set()
         return stroke(1.5, p)
     end
 
-    -- An arrow: its head's two sides meet at the tip (x, y), and its shaft comes
-    -- from the tail, `dx` and `dy` away.
-    local function arrow(x, y, dx, dy)
-        return join(line({ x + dx, y, x, y, x, y + dy }), line({ x, y, x + dx, y + dy }))
+    -- An arrow as one shape, so that nothing sticks out of its tip (x, y): a
+    -- head of two sides 6 long and a slanting shaft that reaches 7 across and
+    -- down, or up and left with `d` = -1; 2 wide, corners slightly rounded.
+    local function arrow(x, y, d)
+        local side, w, t = 6, 2, 7
+        local h = w * math.sqrt(2) -- the shaft's width along an axis
+        local p = { 0, 0, side, 0, side, w, w + h / 2, w, t + h / 4, t - h / 4, t - h / 4, t + h / 4,
+            w, w + h / 2, w, side, 0, side }
+        for i = 1, #p, 2 do p[i], p[i + 1] = x + d * p[i], y + d * p[i + 1] end
+        return polygon(0.6, p)
     end
 
     local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
@@ -321,8 +327,8 @@ local function icon_set()
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         -- Two arrows: outwards to enter fullscreen, inwards to leave it.
-        full = join(arrow(3, 3, 5.5, 5.5), arrow(21, 21, -5.5, -5.5)),
-        unfull = join(arrow(9, 9, -6, -6), arrow(15, 15, 6, 6)),
+        full = join(arrow(3, 3, 1), arrow(21, 21, -1)),
+        unfull = join(arrow(10.5, 10.5, -1), arrow(13.5, 13.5, 1)),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
     }

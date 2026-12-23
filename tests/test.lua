@@ -329,17 +329,11 @@ for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
 -- The fullscreen icon (from x 995), two arrows without a frame, shows the state:
--- their tips reach its corners (the point of (2,2) of the grid) outside
--- fullscreen, and near its middle (the point of (10,10)) in it. It changes with
--- the property, without the pointer.
--- The heads' sides end, and the inward tips stay, apart enough: a side of a
--- corner arrow ends at x 9.5 of the grid, and no inward tip reaches (11,11).
-local function outwards()
-    return has("996.8 715.3") and has("1003.7 715.3") and not has("1004.2 722.7")
-end
-local function inwards()
-    return has("1004.2 722.7") and not has("1005.1 723.6") and not has("996.8 715.3")
-end
+-- their tips are at its corners, (3,3) of the grid, outside fullscreen, and near
+-- its middle, (10.5,10.5), in it; each path starts 0.6 down or up from the tip.
+-- It changes with the property, without the pointer.
+local function outwards() return has("m 997.8 716.8") and not has("m 1004.6 722.6") end
+local function inwards() return has("m 1004.6 722.6") and not has("m 997.8 716.8") end
 assert(outwards(), "arrows do not point outwards")
 props.fullscreen = true
 observers.fullscreen("fullscreen", true)
