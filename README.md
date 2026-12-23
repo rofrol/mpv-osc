@@ -1,7 +1,9 @@
 # mpv-osc
 
-A draggable, IINA-like on-screen controller for mpv, with
-[thumbfast](https://github.com/po5/thumbfast) thumbnails. Tested with mpv 0.42
+An on-screen controller for mpv, with
+[thumbfast](https://github.com/po5/thumbfast) thumbnails, in two styles: a
+draggable, IINA-like panel (the default) and one modelled on the look of
+[uosc](https://github.com/tomasklaen/uosc). Tested with mpv 0.42
 on macOS. On Windows the panel position is not saved reliably.
 
 ![The panel over the Big Buck Bunny trailer](docs/screenshots/panel.jpg)
@@ -47,14 +49,27 @@ mpv --no-config --osc=no --script="$PWD/iina-osc.lua" \
 
 (The panel position is not saved with `--no-config`.)
 
-The panel has the same size windowed and in fullscreen; change it with `scale`.
+The controller has the same size windowed and in fullscreen; change it with `scale`.
 
 On HDR video with an mpv built without the `zscale` filter (Homebrew 0.42),
 thumbfast shows `ERROR! cannot create mpv subprocess` once and then works
 without tone mapping. Set `tone_mapping=no` in `script-opts/thumbfast.conf`, or
 pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
+## Styles
+
+Set `style=uosc` in the options, or `--script-opts=iina-osc-style=uosc`, for the
+second style: a full-width timeline with the buttons above it, a vertical volume
+slider at the right edge, and the title at the top in fullscreen or without a
+window border. Each part shows as the pointer comes near it. A windowed player
+keeps a thin progress line while the timeline is hidden. It is not uosc: there
+are no menus or window buttons, and `hide_timeout` and `bg_alpha` (except for
+the preview) do not apply.
+
 ## Use
+
+In the IINA style (in the uosc style the slider, timeline and wheel work the
+same, and the arrows go to the previous or next playlist item):
 
 - Drag the panel by its background. Double-click the background to reset it.
 - The rewind and forward arrows seek 10 s; right-click goes to the previous or
@@ -71,6 +86,7 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 `~/.config/mpv/script-opts/iina-osc.conf`:
 
 ```
+style=iina
 scale=1
 hide_timeout=1.5
 seek_step=10
