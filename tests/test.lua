@@ -425,8 +425,8 @@ assert(pressed and #commands > sent and commands[#commands][1] == "seek", "no se
 assert(base() and not filled() and red(), "no timeline line during a seek drag")
 up()
 assert(overlay.shown and not base(), "timeline line stays after the drag")
--- The red line reaches the panel's bottom (y 777.5); with the pointer at the
--- timeline it ends on the line along the bottom, which starts at y 773.5.
+-- The red line always reaches the panel's bottom (y 777.5); with the pointer at
+-- the timeline it lies over the line along the bottom.
 local function red_low()
     local low = 0
     for y in overlay.data:match("\\1c&H0000FF&[^\n]*\\p1}([^\n{]*)"):gmatch("[%d.]+ ([%d.]+)") do
@@ -436,7 +436,8 @@ local function red_low()
 end
 assert(red_low() == 777.5, "the red line at rest reaches down to " .. red_low())
 move(at(230, 66))
-assert(red_low() == 773.5, "the red line reaches down to " .. red_low())
+assert(base() and red_low() == 777.5, "the red line reaches down to " .. red_low())
+assert(overlay.data:find("\\1a&HB9&", 1, true) < overlay.data:find("\\1c&H0000FF&", 1, true), "the grey line covers the red")
 
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its track (x 1540..1564), white, alpha ED hex.
