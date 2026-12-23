@@ -6,7 +6,7 @@ local now = 0
 local fade
 local overlay
 
-local function reset(saved, fade_duration, style)
+local function reset(saved, fade_duration)
     commands, observers, handlers, messages = {}, {}, {}, {}
     props = { duration = 1000, ["time-pos"] = 100, volume = 50, ["volume-max"] = 100,
         pause = false }
@@ -63,7 +63,6 @@ local function reset(saved, fade_duration, style)
     package.loaded["mp.msg"] = { warn = function() end, error = function() end }
     package.loaded["mp.options"] = { read_options = function(o)
         o.fade_duration = fade_duration or o.fade_duration
-        o.style = style or o.style
     end }
     package.loaded["mp.utils"] = {
         parse_json = function(s)
@@ -73,8 +72,8 @@ local function reset(saved, fade_duration, style)
             if w then return { width = tonumber(w), height = tonumber(h) } end
         end,
         format_json = function(t)
-            local style = t.style and string.format(',"style":"%s"', t.style) or ""
-            return string.format('{"x":%f,"y":%f%s}', t.x, t.y, style)
+            for key in pairs(t) do assert(key == "x" or key == "y", "saved field: " .. key) end
+            return string.format('{"x":%f,"y":%f}', t.x, t.y)
         end,
     }
     dofile("iina-osc.lua")
@@ -167,9 +166,9 @@ assert(kept == '{"x":0.312500,"y":0.250000}', kept)
 
 -- The subtitle buttons open the menu of their own track.
 reset()
-move(at(184, 26))
-click(at(184, 26)); assert(last() == "script-binding select/select-sid", last())
-click(at(220, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
+move(at(148, 26))
+click(at(148, 26)); assert(last() == "script-binding select/select-sid", last())
+click(at(184, 26)); assert(last() == "script-binding select/select-secondary-sid", last())
 
 -- A trackpad's fractional wheel step seeks a fraction.
 reset()
@@ -285,7 +284,7 @@ reset(nil, 0)
 move(at(24, 26)); move(10, 10); timer()
 assert(not overlay.shown and not fade.timer.running)
 
-local function fresh(saved) return reset(saved, 0, "round") end
+local function fresh(saved) return reset(saved, 0) end
 local function has(str) return overlay.data:find(str, 1, true) ~= nil end
 local function saved_in(path)
     local f = assert(io.open(path), "state not saved")
@@ -293,18 +292,12 @@ local function saved_in(path)
     return data
 end
 
-reset(nil, 0, "other")
-move(at(24, 26)); click(at(24, 26))
-assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
-move(at(144, 26)); assert(has("Style: round"), "an unknown style did not fall back to round")
--- A removed look: a saved choice of it gives way to the option.
-for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color", "tint", "track", "glow",
-    "corners", "flush", "ends", "mono" }) do
-    for option, tip in pairs({ round = "Style: round", base = "Style: base" }) do
-        reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
-        move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
-    end
-end
+-- A state file of an earlier version names a style, which is ignored; its
+-- position is kept, and the next save writes the position alone.
+local old = reset('{"x":0.250000,"y":0.250000,"style":"round"}', 0)
+click(170 + 24, 185.5 + 26); assert(last() == "cycle pause", "saved position lost: " .. last())
+move(270, 195); down(); move(370, 195); up()
+assert(saved_in(old) == '{"x":0.312500,"y":0.250000}', saved_in(old))
 
 fresh()
 move(at(24, 24))
@@ -330,27 +323,21 @@ assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 assert(has("m 587.6 716.2"), "icons have rounded corners")
 -- The fullscreen icon's lines reach (22,2) of the grid, pointed. The frames are
 -- as large, curved from 1.8 before their corners: the top edge (y 2) of each ends
--- at x 19.45. Their buttons' icons start at x 707, 743 and 779, the fullscreen
--- one's at 995, all at y 713.5.
+-- at x 19.45. Their buttons' icons start at x 707 and 743, the fullscreen one's
+-- at 995, all at y 713.5.
 assert(has("1015.2 715.3"), "the fullscreen icon moved")
-for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" }, { "796.8", "799.2" } }) do
+for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
     assert(has(edge[1] .. " 715.3"), "a frame differs: " .. edge[1])
     assert(not has(edge[2] .. " 715.3"), "a frame's corner is pointed: " .. edge[2])
 end
--- The style button is as large as the others, so is its highlight: the pointer
--- in the corner of a 32 unit button is on it.
-move(at(133, 11))
-assert(has("m 703.0 707.5 l 733.0 707.5") and has("Style: round"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- Icons stay white under the pointer and while pressed; only the highlight
 -- shows. The x of every button's middle.
-local BUTTONS_X = { 24, 60, 148, 184, 220, 256, 328, 364, 400, 436 }
+local BUTTONS_X = { 24, 60, 148, 184, 220, 328, 364, 400, 436 }
 local function count(pattern) return select(2, overlay.data:gsub(pattern, "")) end
 local function white() return count("\\1c&HFFFFFF&\\1a&H00&") end
 local function highlighted() return has("\\1c&HFFFFFF&\\1a&HD7&") end
--- The end lines are the only shapes at alpha A0.
-local function lines() return count("\\1a&HA0&") end
 -- The line along the timeline's bottom (y 777.5), 4 units high with the panel's
 -- corners, alpha B9 hex.
 local function base()
@@ -358,55 +345,40 @@ local function base()
         and has("1028.0 777.5 l 572.0 777.5 b 570.9 777.5 570.0 776.6 570.0 775.5")
 end
 local function red() return has("\\1c&H0000FF&\\1a&H00&") end
-for _, style in ipairs({ "round", "base" }) do
-    reset(nil, 0, style)
-    -- The position line is red also without the pointer, and it is all the colour.
-    move(at(130, 8))
-    local function coloured() return count("\\1c&H") - count("\\1c&HFFFFFF&") - count("\\1c&H1E1A1A&")
-        - count("\\1c&HA0A0A0&") end
-    assert(overlay.shown and red() and coloured() == 1 and not highlighted(), style .. ": at rest")
-    local plain = white()
-    for _, x in ipairs(BUTTONS_X) do
-        move(at(x, 26))
-        -- The style button's tip adds its text.
-        local tip = x == 148 and 1 or 0
-        assert(overlay.shown and highlighted(), style .. " at " .. x .. ": no highlight")
-        assert(white() == plain + tip and coloured() == 1, style .. " at " .. x .. ": an icon changed colour")
-        down()
-        -- The volume slider takes no press here: every x is a button.
-        assert(pressed and white() == plain + tip and coloured() == 1, style .. " at " .. x .. ": pressed")
-        move(at(130, 8)); assert(overlay.shown and coloured() == 1, style .. " at " .. x .. ": dragged off")
-        up()
-    end
-    assert(not overlay.data:find("nan", 1, true), "broken path")
-
-    -- Only with the pointer at the timeline or during a seek drag it shows where
-    -- it starts and ends: two upright lines in "round", a line along the bottom
-    -- in "base". Nothing fills the timeline.
-    reset(nil, 0, style)
-    move(at(130, 8))
-    assert(overlay.shown and lines() == 0 and not base(), style .. ": timeline marks without the pointer")
-    local function marked()
-        return lines() == (style == "round" and 2 or 0) and base() == (style == "base")
-    end
-    local function filled() return has("m 572.0 747.5 l 1028.0 747.5") end
-    move(at(230, 66))
-    assert(marked() and not filled() and red() and coloured() == 1, style .. ": timeline marks, " .. lines() .. " upright")
-    if style == "round" then
-        -- From the timeline's top (747.5) down into the panel's rounded corner.
-        for _, path in ipairs({
-            "m 570.0 747.5 l 571.2 747.5 571.2 777.3 b 570.5 777.0 570.0 776.3 570.0 775.5",
-            "m 1030.0 747.5 l 1028.8 747.5 1028.8 777.3 b 1029.5 777.0 1030.0 776.3 1030.0 775.5" }) do
-            assert(has(path), "no end line at " .. path)
-        end
-    end
-    local sent = #commands
-    down(); move(at(130, 8))
-    assert(pressed and #commands > sent and commands[#commands][1] == "seek", style .. ": no seek drag")
-    assert(marked() and not filled() and red(), style .. ": timeline marks during a seek drag")
-    up()
-    assert(overlay.shown and lines() == 0 and not base(), style .. ": timeline marks stay after the drag")
+-- The shapes and texts in a colour that is not one of the panel's greys.
+local function coloured()
+    return count("\\1c&H") - count("\\1c&HFFFFFF&") - count("\\1c&H1E1A1A&") - count("\\1c&HA0A0A0&")
 end
+fresh()
+-- The position line is red also without the pointer, and it is all the colour.
+move(at(130, 8))
+assert(overlay.shown and red() and coloured() == 1 and not highlighted(), "at rest")
+local plain = white()
+for _, x in ipairs(BUTTONS_X) do
+    move(at(x, 26))
+    assert(overlay.shown and highlighted(), "at " .. x .. ": no highlight")
+    assert(white() == plain and coloured() == 1, "at " .. x .. ": an icon changed colour")
+    down()
+    assert(pressed and white() == plain and coloured() == 1, "at " .. x .. ": pressed")
+    move(at(130, 8)); assert(overlay.shown and coloured() == 1, "at " .. x .. ": dragged off")
+    assert(not overlay.data:find("nan", 1, true), "at " .. x .. ": broken path")
+    up()
+end
+
+-- Only with the pointer at the timeline or during a seek drag a line along its
+-- bottom shows where it starts and ends; nothing else marks or fills it.
+fresh()
+move(at(130, 8))
+assert(overlay.shown and not base(), "timeline line without the pointer")
+local function filled() return has("m 572.0 747.5 l 1028.0 747.5") or has("\\1a&HA0&") end
+move(at(230, 66))
+assert(base() and not filled() and red() and coloured() == 1, "no timeline line under the pointer")
+local sent = #commands
+down(); move(at(130, 8))
+assert(pressed and #commands > sent and commands[#commands][1] == "seek", "no seek drag")
+assert(base() and not filled() and red(), "no timeline line during a seek drag")
+up()
+assert(overlay.shown and not base(), "timeline line stays after the drag")
 
 -- The volume slider has one background, the same at every level: nothing but it
 -- and the opaque line in its box (x 655..693), white, alpha ED hex.
@@ -429,8 +401,8 @@ props["chapter-list"] = { { time = 0 }, { time = 500 } }
 move(at(130, 8))
 local unmarked = drawn()
 move(at(100, 60))
--- The mark, the hover line, the preview's background and the two end lines.
-assert(drawn() == unmarked + 5, "chapter marks: " .. drawn() - unmarked)
+-- The mark, the hover line, the preview's background and the bottom line.
+assert(drawn() == unmarked + 4, "chapter marks: " .. drawn() - unmarked)
 -- Halfway along the timeline, from its top edge (y 747.5) down.
 assert(has("m 799.2 747.5 l 800.8 747.5") and has("l 800.8 756.5"), "uosc mark not inside the timeline")
 -- They stay while a seek drag leaves the timeline.
@@ -442,56 +414,5 @@ up()
 local p = fresh()
 move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
 assert(saved_in(p):find('"x":0.437500', 1, true), saved_in(p))
-
--- The style button names the style, switches, and the choice is saved.
-p = reset(nil, 0)
-move(at(144, 26))
-assert(has("Style: round"), "no tip on the style button")
-click(at(144, 26))
-assert(saved_in(p):find('"style":"base"', 1, true), "base not saved")
--- The pointer has not moved: the button is still under it.
-assert(has("Style: base"), "not switched to base")
-click(at(144, 26))
-assert(saved_in(p):find('"style":"round"', 1, true), "round not saved")
-assert(has("Style: round"), "not switched to round")
-move(at(24, 26))
-assert(not has("Style: "), "the tip stays after the pointer left the button")
-
--- Every corner of the button switches and stays on the button.
-for _, corner in ipairs({ { 133, 11 }, { 163, 11 }, { 133, 41 }, { 163, 41 } }) do
-    reset(nil, 0)
-    move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Style: base"), "button moved away: " .. corner[1] .. "," .. corner[2])
-end
-
-reset('{"x":0.500000,"y":0.820000,"style":"base"}', 0)
-move(at(144, 26)); assert(has("Style: base"), "saved style not loaded")
-reset('{"x":0.500000,"y":0.820000,"style":"round"}', 0, "base")
-move(at(144, 26)); assert(has("Style: round"), "option won over the saved style")
-
--- A save writes only what changed: another player's other field stays.
-p = reset(nil, 0)
-move(at(130, 8)); down(); move(at(30, 8)); up()
-assert(saved_in(p):find('"x":', 1, true) and not saved_in(p):find("style", 1, true),
-    "style saved without a choice")
-local function other_player(path, data)
-    local f = assert(io.open(path, "w")); f:write(data); f:close()
-end
-p = reset(nil, 0)
-other_player(p, '{"x":0.500000,"y":0.820000,"style":"base"}')
-move(at(130, 8)); down(); move(at(30, 8)); up()
-local kept = saved_in(p)
-assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"base"', 1, true), kept)
--- Nor does an earlier choice of this player replace a later one of another.
-p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26))
-other_player(p, '{"x":0.500000,"y":0.820000,"style":"base"}')
-move(at(130, 8)); down(); move(at(30, 8)); up()
-kept = saved_in(p)
-assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"base"', 1, true), "an earlier choice won: " .. kept)
-p = reset(nil, 0)
-other_player(p, '{"x":0.250000,"y":0.250000}')
-click(at(144, 26))
-assert(saved_in(p) == '{"x":0.250000,"y":0.250000,"style":"base"}', saved_in(p))
 
 print("ok")

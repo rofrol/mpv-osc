@@ -46,7 +46,7 @@ mpv --no-config --osc=no --script="$PWD/iina-osc.lua" \
     --script="$HOME/.config/mpv/scripts/thumbfast.lua" film.mkv
 ```
 
-(The panel position and the chosen style are not saved with `--no-config`.)
+(The panel position is not saved with `--no-config`.)
 
 The controller has the same size windowed and in fullscreen; change it with `scale`.
 
@@ -55,17 +55,13 @@ thumbfast shows `ERROR! cannot create mpv subprocess` once and then works
 without tone mapping. Set `tone_mapping=no` in `script-opts/thumbfast.conf`, or
 pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
-## Styles
+## Look
 
 The panel floats over the video: black, with slightly rounded corners, white
 icons with rounded frames, and a tall timeline with a red position line and
 chapter marks inside it. It borrows only the look of uosc. While the pointer is
-at the timeline or seeks, it shows where it starts and ends. There are two
-styles, and the palette button switches between them: `round` (the default),
-with an upright line at each end; and `base`, with a faint line along the bottom
-instead. The choice is remembered and wins over the `style` option. Without a
-choice, `style=` in the options, or `--script-opts=iina-osc-style=base`, picks
-one.
+at the timeline or seeks, a faint line along its bottom shows where it starts and
+ends.
 
 ## Use
 
@@ -83,7 +79,6 @@ one.
 `~/.config/mpv/script-opts/iina-osc.conf`:
 
 ```
-style=round
 scale=1
 hide_timeout=1.5
 seek_step=10
