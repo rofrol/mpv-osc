@@ -439,6 +439,9 @@ local HOVER_COLORS = {
 -- those styles. In "color" its highlight takes the edge's colour.
 local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB000" }
 
+-- The timeline's red, YouTube's: the watched part and the position line.
+local WATCHED_COLOR, LINE_COLOR = "4D4DFF", "0000FF"
+
 local function color_of(name, hovered)
     return opts.style ~= "soft" and name == hovered and HOVER_COLORS[name] or WHITE
 end
@@ -520,14 +523,17 @@ local function draw_panel(out, l)
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
-    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
-    local m = state.mouse
+    local m, press, at_seek = state.mouse, state.press
+    if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
+    -- In "color" and "tint" the watched part turns red under the pointer.
+    local red = state.visible and at_seek and opts.style ~= "soft"
+    if red then rect(out, WATCHED_COLOR, 120, tl.x0, tl.y0, x, tl.y1) end
+    rect(out, red and LINE_COLOR or WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
+        clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
-    local press, at_seek = state.press
-    if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
     if state.visible and at_seek and duration > 0 then
         for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
             if c.time > 0 and c.time < duration then

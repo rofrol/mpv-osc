@@ -400,6 +400,23 @@ down(); overlay.data = ""; move(at(130, 8))
 assert(has("m 799.2 741.5 l 800.8 741.5"), "marks gone during a seek drag")
 up()
 
+-- In "color" and "tint" the watched part is red while the pointer is at the
+-- timeline or seeks; in "soft" it never is.
+for _, style in ipairs({ "color", "tint", "soft" }) do
+    reset(nil, 0, style)
+    local function red() return has("\\1c&H4D4DFF&\\1a&H78&"), has("\\1c&H0000FF&\\1a&H00&") end
+    move(at(130, 8))
+    local fill, line = red()
+    assert(overlay.shown and not fill and not line, style .. ": red without the pointer")
+    move(at(230, 66))
+    fill, line = red()
+    assert(fill == (style ~= "soft") and line == (style ~= "soft"), style .. ": watched part")
+    down(); move(at(130, 8))
+    fill = red()
+    assert(fill == (style ~= "soft"), style .. ": red gone during a seek drag")
+    up()
+end
+
 -- The panel is dragged by its background.
 local p = soft()
 move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
