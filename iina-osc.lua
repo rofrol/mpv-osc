@@ -1,8 +1,8 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
--- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
--- icons, and upright lines that mark the timeline's ends under the pointer:
--- "ends", where an icon takes a colour under the pointer, and "mono", where the
--- icons stay white; and "round", "mono" with the frames of its icons rounded.
+-- look of https://github.com/tomasklaen/uosc, slightly rounded corners, sharp
+-- icons and rounded icon frames. Under the pointer the timeline shows where it
+-- starts and ends: "round" with upright lines at its ends, "base" with a faint
+-- line along its bottom.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -11,7 +11,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "ends",     -- "ends", "mono" or "round"
+    style = "round",    -- "round" or "base"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -20,10 +20,10 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { ends = "mono", mono = "round", round = "ends" }
+local NEXT_STYLE = { round = "base", base = "round" }
 if not NEXT_STYLE[opts.style] then
-    msg.warn("unknown style '" .. tostring(opts.style) .. "', using ends")
-    opts.style = "ends"
+    msg.warn("unknown style '" .. tostring(opts.style) .. "', using round")
+    opts.style = "round"
 end
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
@@ -300,19 +300,16 @@ end
 local function join(...) return table.concat({ ... }, " ") end
 
 -- One line weight for every icon but their frames, which are thinner and as
--- large as the fullscreen icon; only play, pause and the speaker's body are filled. No corner or line end is rounded, but for the frames' corners when `r`,
--- in grid units, is above 0.
-local function icon_set(r)
+-- large as the fullscreen icon; only play, pause and the speaker's body are
+-- filled. No corner or line end is rounded but the frames' corners.
+local function icon_set()
     local function line(p) return stroke(2, p) end
 
     -- A screen-like frame.
     local function frame()
         local x0, y0, x1, y1 = 2.75, 2.75, 21.25, 21.25
-        local function edge(p) return stroke(1.5, p) end
-        if r == 0 then return edge({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
-        local p = {}
-        -- Clockwise, each corner with the directions into and out of it: a
-        -- curve from `r` before it to `r` after it.
+        local r, p = 1.8, {} -- the corners' curve, from `r` before each to `r` after
+        -- Clockwise, each corner with the directions into and out of it.
         for _, c in ipairs({ { x1, y0, 1, 0, 0, 1 }, { x1, y1, 0, 1, -1, 0 },
             { x0, y1, -1, 0, 0, -1 }, { x0, y0, 0, -1, 1, 0 } }) do
             local x, y, ix, iy, ox, oy = unpack(c)
@@ -322,7 +319,7 @@ local function icon_set(r)
             end
         end
         p[#p + 1], p[#p + 2] = p[1], p[2]
-        return edge(p)
+        return stroke(1.5, p)
     end
 
     local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
@@ -342,15 +339,13 @@ local function icon_set(r)
             line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
-        -- A painter's palette, the style switch: its edge, and apart from it the
-        -- paints, so that each can have a colour of its own.
-        style = frame(),
-        paints = { stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
-            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 }) },
+        -- A painter's palette, the style switch: its edge and four paints.
+        style = join(frame(), stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
+            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
     }
 end
 
-local SHARP, ROUND = icon_set(0), icon_set(1.8)
+local ICONS = icon_set()
 
 -- Scales an icon's 24x24 grid into `box`.
 local function icon(out, color, box, path)
@@ -445,21 +440,8 @@ local function padded(b, pad)
     return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
 end
 
--- The colour each button's icon takes under the pointer in "ends", written as
--- ASS wants it: blue, green, red.
-local HOVER_COLORS = {
-    play = "76E622", mute = "FFB000", subs = "00D5FF", subs2 = "008CFF",
-    audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
-}
-
--- The edge and the paints of the style button's palette under the pointer.
-local EDGE_COLOR, PAINT_COLORS = "C43DFF", { "553BFF", "00D5FF", "76E622", "FFB000" }
 -- The timeline's position line: YouTube's red.
 local LINE_COLOR = "0000FF"
-
-local function color_of(name, hovered)
-    return opts.style == "ends" and name == hovered and HOVER_COLORS[name] or WHITE
-end
 
 -- The button under the pointer, or the one being pressed, is highlighted.
 local function draw_highlight(out, l)
@@ -496,21 +478,15 @@ local function draw_panel(out, l)
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
     local hovered = draw_highlight(out, l)
 
-    local icons = opts.style == "round" and ROUND or SHARP
     local function button(name, path)
-        icon(out, color_of(name, hovered), padded(l[name], 5 * s), path)
+        icon(out, WHITE, padded(l[name], 5 * s), path)
     end
-    button("play", mp.get_property_bool("pause", false) and icons.play or icons.pause)
-    button("mute", mp.get_property_bool("mute", false) and icons.muted or icons.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
-        button(name, icons[name])
+    button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full", "style" }) do
+        button(name, ICONS[name])
     end
-    local lit = opts.style == "ends" and hovered == "style"
-    icon(out, lit and EDGE_COLOR or WHITE, padded(l.style, 5 * s), icons.style)
-    for i, paint in ipairs(icons.paints) do
-        icon(out, lit and PAINT_COLORS[i] or WHITE, padded(l.style, 5 * s), paint)
-    end
-    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, color_of("subs2", hovered), "2")
+    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
@@ -542,17 +518,22 @@ local function draw_panel(out, l)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
         rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
-    -- An upright line marks where the timeline starts and ends. It lies on the
-    -- panel's edge, and its bottom is the part of the panel's rounded corner
-    -- within the line.
+    -- Where the timeline starts and ends. "round" marks each end with an upright
+    -- line on the panel's edge, whose bottom is the part of the panel's rounded
+    -- corner within the line; "base" draws one line along the bottom, as faint as
+    -- the background under an icon.
     if state.visible and at_seek then
-        for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
-            local x, dx, y = e[1], e[2], tl.y1
-            shape(out, WHITE, 160, 0, 0, function()
-                return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
-                    x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
-                    x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
-            end)
+        if opts.style == "base" then
+            rect(out, WHITE, 215, tl.x0, tl.y1 - 4 * s, tl.x1, tl.y1, 2 * s)
+        else
+            for _, e in ipairs({ { tl.x0, 1 }, { tl.x1, -1 } }) do
+                local x, dx, y = e[1], e[2], tl.y1
+                shape(out, WHITE, 160, 0, 0, function()
+                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+                        x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
+                        x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
+                end)
+            end
         end
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.

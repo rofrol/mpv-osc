@@ -57,16 +57,15 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 ## Styles
 
-The panel floats over the video: black, with slightly rounded corners, sharp
-icons, and a tall timeline with a red position line and chapter marks inside it.
-It borrows only the look of uosc. While the pointer is at the timeline or seeks,
-an upright line marks each of its ends. There are three styles, and the palette
-button goes through them: `ends` (the default), where under the pointer an
-icon takes its own colour and the palette shows a pink edge and paints in four
-colours; `mono`, where the icons stay white; and `round`,
-like `mono` with the frames of its icons rounded. The choice is remembered and
-wins over the `style` option. Without a choice, `style=` in the options, or
-`--script-opts=iina-osc-style=mono`, picks one.
+The panel floats over the video: black, with slightly rounded corners, white
+icons with rounded frames, and a tall timeline with a red position line and
+chapter marks inside it. It borrows only the look of uosc. While the pointer is
+at the timeline or seeks, it shows where it starts and ends. There are two
+styles, and the palette button switches between them: `round` (the default),
+with an upright line at each end; and `base`, with a faint line along the bottom
+instead. The choice is remembered and wins over the `style` option. Without a
+choice, `style=` in the options, or `--script-opts=iina-osc-style=base`, picks
+one.
 
 ## Use
 
@@ -84,7 +83,7 @@ wins over the `style` option. Without a choice, `style=` in the options, or
 `~/.config/mpv/script-opts/iina-osc.conf`:
 
 ```
-style=ends
+style=round
 scale=1
 hide_timeout=1.5
 seek_step=10
