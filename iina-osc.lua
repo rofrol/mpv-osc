@@ -593,8 +593,7 @@ end
 local function draw_uosc(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.timeline, l.volume
-    -- The square look has the IINA panel's background.
-    rect(out, opts.style == "square" and BLACK or "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
+    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
     local hovered = draw_highlight(out, l, 4)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
@@ -612,8 +611,8 @@ local function draw_uosc(out, l)
     -- than the panel, and lighter still up to the level, so that it does not
     -- read as a part of the timeline under it.
     local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 210, v.x0, v.y0, v.x1, v.y1, 4 * s)
-    if level > 0 then rect(out, WHITE, 215, v.x0, v.y0, vx, v.y1, 4 * s) end
+    rect(out, WHITE, 228, v.x0, v.y0, v.x1, v.y1, 4 * s)
+    if level > 0 then rect(out, WHITE, 228, v.x0, v.y0, vx, v.y1, 4 * s) end
     if volume_max > 100 then
         local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
         rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
