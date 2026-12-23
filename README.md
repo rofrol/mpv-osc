@@ -70,7 +70,9 @@ ends.
 - A vertical volume slider of its own shows with the panel, at the right edge at
   first. It is dragged and reset by its background in the same way, and has a
   mute button; the panel has no volume control of its own.
-- The chapter marks show while the pointer is at the timeline.
+- The button with the marked line turns on the chapter marks, which then show
+  while the pointer is at the timeline. They are off at first, the button grey,
+  and the choice is remembered.
 - The mouse wheel seeks over the timeline and changes volume over the
   vertical slider.
 - The large button in the middle plays and pauses; the arrows beside it go to the previous and next
