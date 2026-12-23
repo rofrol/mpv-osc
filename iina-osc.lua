@@ -1,7 +1,8 @@
 -- A draggable on-screen controller for mpv, with thumbfast support, with the
 -- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
--- icons that take a colour under the pointer: "tint", and "track", the same
--- with a lighter timeline that shows its extent.
+-- icons that take a colour under the pointer: "tint"; "track", the same with a
+-- lighter timeline that shows its extent; and "glow", "tint" whose timeline
+-- turns into "track"'s under the pointer.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -10,7 +11,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "tint",     -- "tint" or "track"
+    style = "tint",     -- "tint", "track" or "glow"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -19,7 +20,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { tint = "track", track = "tint" }
+local NEXT_STYLE = { tint = "track", track = "glow", glow = "tint" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
     opts.style = "tint"
@@ -520,7 +521,9 @@ local function draw_panel(out, l)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
     local m, press, at_seek = state.mouse, state.press
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
-    if opts.style == "track" then rect(out, WHITE, 228, tl.x0, tl.y0, tl.x1, tl.y1, 2 * s) end
+    if opts.style == "track" or opts.style == "glow" and state.visible and at_seek then
+        rect(out, WHITE, 238, tl.x0, tl.y0, tl.x1, tl.y1, 2 * s)
+    end
     rect(out, LINE_COLOR, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0,
         clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     if state.visible and m.hover and inside(tl, m.x, m.y) then
