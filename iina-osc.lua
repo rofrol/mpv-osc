@@ -91,10 +91,23 @@ local function load_position()
     end
 end
 
-local function save_position()
+-- Saves what changed here ("pos", "bar" or "chapters"). The rest stays as the
+-- file has it, which another mpv window may have written since this one read it.
+local function save_state(changed)
     local path = state_path()
     if not path then return end
-    local tmp = path .. ".tmp"
+    local record = { x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y,
+        chapters = state.chapters }
+    local disk = read_state(path) or {}
+    if changed ~= "pos" and type(disk.x) == "number" and type(disk.y) == "number" then
+        record.x, record.y = disk.x, disk.y
+    end
+    if changed ~= "bar" and type(disk.vx) == "number" and type(disk.vy) == "number" then
+        record.vx, record.vy = disk.vx, disk.vy
+    end
+    if changed ~= "chapters" and type(disk.chapters) == "boolean" then record.chapters = disk.chapters end
+    -- A name of its own, so two windows never write one temporary file.
+    local tmp = path .. "." .. utils.getpid() .. ".tmp"
     local file, err = io.open(tmp, "w")
     if not file then
         -- mpv creates its state directory only when it first needs it.
@@ -106,8 +119,7 @@ local function save_position()
         msg.warn("cannot save the panel position: " .. tostring(err))
         return
     end
-    local ok = file:write(utils.format_json({ x = state.pos.x, y = state.pos.y, vx = state.bar.x, vy = state.bar.y,
-        chapters = state.chapters }))
+    local ok = file:write(utils.format_json(record))
     ok = file:close() and ok
     if ok then ok, err = os.rename(tmp, path) end
     if not ok then msg.warn("cannot save the panel position: " .. tostring(err)) end
@@ -742,7 +754,7 @@ local ACTIONS = {
     list = function() mp.commandv("script-binding", "select/select-playlist") end,
     chapters = function()
         state.chapters = not state.chapters
-        save_position()
+        save_state("chapters")
     end,
     full = function() mp.commandv("cycle", "fullscreen") end,
     prev = function() mp.commandv("playlist-prev") end,
@@ -799,7 +811,7 @@ local function finish_press(canceled)
     state.press = nil
     if press and l then
         if press.kind == "drag" and press.moved then
-            save_position()
+            save_state(press.key)
         elseif press.kind == "seek" then
             mp.commandv("seek", 100 * fraction(l.seek, state.mouse.x), "absolute-percent+exact")
         elseif press.kind == "button" and hit(l, state.mouse.x, state.mouse.y) == press.name then
@@ -852,7 +864,7 @@ local function on_double()
     if not state.dragged and (name == "panel" or name == "bar") then
         state.press = nil -- the second click has already started a drag
         if name == "panel" then state.pos = { x = 0.5, y = 0.82 } else state.bar = { x = 0.97, y = 0.45 } end
-        save_position()
+        save_state(name == "panel" and "pos" or "bar")
         render()
     end
 end

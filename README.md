@@ -72,7 +72,8 @@ ends.
   mute button; the panel has no volume control of its own.
 - The button with the marked line turns on the chapter marks, which then show
   while the pointer is at the timeline. They are off at first, the button grey,
-  and the choice is remembered.
+  and the choice is remembered. With two mpv windows open, each saves only what
+  was changed in it: the panel's place, the slider's place or this choice.
 - The mouse wheel seeks over the timeline and changes volume over the
   vertical slider.
 - The large button in the middle plays and pauses; the arrows beside it go to the previous and next
