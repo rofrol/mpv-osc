@@ -293,6 +293,8 @@ assert(not overlay.shown and not fade.timer.running)
 -- The uosc look is the same floating panel, so `at` holds for it too.
 local function uosc(saved) return reset(saved, 0, "uosc") end
 local function has(str) return overlay.data:find(str, 1, true) ~= nil end
+-- Only the uosc look fills its panel with pure black.
+local function is_uosc() return has("\\1c&H000000&") end
 local function saved_in(path)
     local f = assert(io.open(path), "state not saved")
     local data = f:read("*a"); f:close()
@@ -304,19 +306,29 @@ move(at(232, 26)); click(at(232, 26)); assert(last() == "cycle pause" and has("1
 
 uosc()
 move(at(24, 24))
-assert(has("01:40") and has("-15:00") and captured(), "uosc panel not shown")
+assert(has("01:40") and is_uosc() and captured(), "uosc panel not shown")
 click(at(24, 24)); assert(last() == "cycle pause", last())
 click(at(328, 24)); assert(last() == "playlist-prev", last())
 click(at(400, 24)); assert(last() == "playlist-next", last())
 click(at(436, 24)); assert(last() == "cycle fullscreen", last())
 click(at(101, 24)); assert(math.abs(props.volume - 50) < 0.01, props.volume)
-click(at(115, 66)); assert(last() == "seek 25 absolute-percent+exact", last())
+click(at(80 + 75, 59)); assert(last() == "seek 25 absolute-percent+exact", last())
+click(at(417, 59)); assert(has("-15:00"), "uosc remaining time")
 move(at(24, 24)); timer()
 assert(overlay.shown and captured(), "hidden while the pointer rests on it")
 move(10, 10)
 assert(not captured(), "captured away from the panel")
 timer()
 assert(not overlay.shown, "uosc panel does not hide")
+
+-- Its chapter marks too show only with the pointer at the seek bar.
+uosc()
+props["chapter-list"] = { { time = 0 }, { time = 500 } }
+move(at(130, 46))
+local unmarked = drawn()
+move(at(80 + 75, 59))
+-- One mark, and the hover preview's background.
+assert(drawn() == unmarked + 2, "uosc chapter marks: " .. drawn() - unmarked)
 
 -- It is dragged by its background, like the IINA one.
 local p = uosc()
@@ -330,7 +342,7 @@ assert(has("Switch to uosc style"), "no tip on the IINA button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"uosc"', 1, true), "uosc not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("-15:00") and has("Switch to IINA style"), "not switched to uosc")
+assert(is_uosc() and has("Switch to IINA style"), "not switched to uosc")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"iina"', 1, true), "iina not saved")
 move(at(232, 26))
@@ -344,9 +356,9 @@ for _, corner in ipairs({ { 133, 15 }, { 155, 15 }, { 133, 37 }, { 155, 37 } }) 
 end
 
 reset('{"x":0.500000,"y":0.820000,"style":"uosc"}', 0)
-move(at(24, 24)); assert(has("-15:00"), "saved style not loaded")
+move(at(24, 24)); assert(is_uosc(), "saved style not loaded")
 reset('{"x":0.500000,"y":0.820000,"style":"iina"}', 0, "uosc")
-move(at(232, 26)); assert(has("16:40") and not has("-15:00"), "option won over the saved style")
+move(at(232, 26)); assert(has("16:40") and not is_uosc(), "option won over the saved style")
 
 -- A save writes only what changed: another player's other field stays.
 p = reset(nil, 0)
