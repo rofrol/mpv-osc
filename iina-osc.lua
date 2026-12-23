@@ -302,10 +302,10 @@ local function icon_set()
     end
 
     -- An arrow as one shape, so that nothing sticks out of its tip (x, y): a
-    -- head of two sides 10 long and a slanting shaft that reaches 7 across and
+    -- head of two sides 9.5 long and a slanting shaft that reaches 8 across and
     -- down, or up and left with `d` = -1; 2 wide, its ends and tip round.
     local function arrow(x, y, d)
-        local side, w, t = 10, 2, 7
+        local side, w, t = 9.5, 2, 8
         local h = w * math.sqrt(2) -- the shaft's width along an axis
         local p = { 0, 0, side, 0, side, w, w + h / 2, w, t + h / 4, t - h / 4, t - h / 4, t + h / 4,
             w, w + h / 2, w, side, 0, side }
@@ -328,7 +328,7 @@ local function icon_set()
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         -- Two arrows: outwards to enter fullscreen, inwards to leave it.
         full = join(arrow(3, 3, 1), arrow(21, 21, -1)),
-        unfull = join(arrow(10.5, 10.5, -1), arrow(13.5, 13.5, 1)),
+        unfull = join(arrow(11, 11, -1), arrow(13, 13, 1)),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
     }
