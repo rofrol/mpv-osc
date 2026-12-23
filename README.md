@@ -74,9 +74,10 @@ ends.
   playlist item. The time on the right is what remains.
 - The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
-- The button with two lines of text, or the `n` key, shows Polish subtitles at
-  the bottom and English ones at the top; used again, it turns both off. The
-  languages and the key are options.
+- The PL button shows or hides Polish subtitles at the bottom, the EN button
+  English ones at the top; a button is filled while its subtitles show. The `n`
+  key does both at once. The languages, which also name the buttons, and the key
+  are options.
 
 ## Options
 

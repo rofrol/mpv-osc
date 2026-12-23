@@ -130,7 +130,7 @@ local function layout()
         -- 14 between icons; the slider has no padding, so 9 on its sides
         -- leaves 14 there too.
         play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-        subs = button(132), subs2 = button(168), audio = button(204), dual = button(240),
+        subs = button(132), subs2 = button(168), audio = button(204), below = button(240), above = button(276),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
     }
@@ -140,7 +140,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "play", "dual", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+local BUTTONS = { "mute", "play", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
 local SLIDERS = { "seek", "volume" }
 
 local function hit(l, x, y)
@@ -313,9 +313,6 @@ local function icon_set()
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
             line({ 20, 8, 20, 16 })),
         subs = join(frame(), line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
-        -- Both tracks at once: a line of each, above and below.
-        dual = join(frame(), line({ 6.5, 8.5, 10, 8.5 }), line({ 14, 8.5, 17.5, 8.5 }),
-            line({ 6.5, 15.5, 10, 15.5 }), line({ 14, 15.5, 17.5, 15.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
         subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
@@ -444,6 +441,37 @@ local function draw_highlight(out, l)
     return hovered
 end
 
+-- The two places of subtitles: the language set for each, its track
+-- selection, visibility and height.
+local PLACES = {
+    below = { option = "dual_bottom", id = "sid", visible = "sub-visibility", pos = "sub-pos", at = 100 },
+    above = { option = "dual_top", id = "secondary-sid", visible = "secondary-sub-visibility",
+        pos = "secondary-sub-pos", at = 0 },
+}
+
+local function language(name)
+    return (opts[PLACES[name].option]:match("[^,%s]+") or ""):upper()
+end
+
+local function speaks(track, languages)
+    local lang = (track.lang or ""):lower()
+    for code in languages:lower():gmatch("[^,%s]+") do
+        if code == lang or code == lang:match("^[^-_]*") then return true end
+    end
+    return false
+end
+
+-- Whether the place shows its language now.
+local function shown(name)
+    local place = PLACES[name]
+    local id = mp.get_property_number(place.id)
+    if not id or not mp.get_property_bool(place.visible, true) then return false end
+    for _, track in ipairs(mp.get_property_native("track-list") or {}) do
+        if track.type == "sub" and track.id == id then return speaks(track, opts[place.option]) end
+    end
+    return false
+end
+
 -- What a button does, as its tooltip says it.
 local TIPS = {
     play = function() return mp.get_property_bool("pause", false) and "Play" or "Pause" end,
@@ -451,11 +479,8 @@ local TIPS = {
     subs = function() return "Subtitles" end,
     subs2 = function() return "Second subtitles" end,
     audio = function() return "Audio track" end,
-    dual = function()
-        local key = opts.dual_key ~= "" and " (" .. opts.dual_key .. ")" or ""
-        return string.format("Subtitles: %s below, %s above%s", opts.dual_bottom:match("[^,%s]*"),
-            opts.dual_top:match("[^,%s]*"), key)
-    end,
+    below = function() return language("below") .. " subtitles at the bottom" end,
+    above = function() return language("above") .. " subtitles at the top" end,
     prev = function() return "Previous file" end,
     list = function() return "Playlist" end,
     next = function() return "Next file" end,
@@ -488,10 +513,16 @@ local function draw_panel(out, l)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "dual", "prev", "list", "next" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next" }) do
         button(name, ICONS[name])
     end
     button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
+    -- A language's button is a filled key while its subtitles are shown.
+    for _, name in ipairs({ "below", "above" }) do
+        local b, on = l[name], shown(name)
+        if on then rect(out, WHITE, 0, b.x0 + 3 * s, b.y0 + 6 * s, b.x1 - 3 * s, b.y1 - 6 * s, 3 * s) end
+        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 14 * s, on and BLACK or WHITE, language(name))
+    end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
@@ -581,15 +612,12 @@ end
 
 -- The subtitle track of one of the languages: full subtitles before forced
 -- ones and before those for the hard of hearing, then the one shown now.
-local function subtitle(languages, shown, taken)
-    local wanted = {}
-    for code in languages:lower():gmatch("[^,%s]+") do wanted[code] = true end
+local function subtitle(languages, current, taken)
     local best, best_rank
     for _, track in ipairs(mp.get_property_native("track-list") or {}) do
-        local lang = (track.lang or ""):lower()
-        if track.type == "sub" and track.id ~= taken and (wanted[lang] or wanted[lang:match("^[^-_]*")]) then
+        if track.type == "sub" and track.id ~= taken and speaks(track, languages) then
             local rank = (track.forced and 4 or 0) + (track["hearing-impaired"] and 2 or 0)
-                + (track.id == shown and 0 or 1)
+                + (track.id == current and 0 or 1)
             if not best or rank < best_rank then best, best_rank = track.id, rank end
         end
     end
@@ -631,8 +659,30 @@ end
 
 mp.add_key_binding(opts.dual_key ~= "" and opts.dual_key or nil, "dual-subs", toggle_dual_subs)
 
+-- Turns one place's language on, or off when it is shown; the other place
+-- is left alone unless it holds that very track.
+local function toggle_place(name)
+    local place = PLACES[name]
+    local other = PLACES[name == "below" and "above" or "below"]
+    if shown(name) then
+        mp.set_property(place.id, "no")
+        return
+    end
+    local track = subtitle(opts[place.option], mp.get_property_number(place.id))
+    if not track then
+        mp.osd_message("No subtitles in " .. opts[place.option])
+        return
+    end
+    -- mpv does not select a track that the other place shows.
+    if mp.get_property_number(other.id) == track then mp.set_property(other.id, "no") end
+    mp.set_property_number(place.id, track)
+    mp.set_property_bool(place.visible, true)
+    mp.set_property_number(place.pos, place.at)
+end
+
 local ACTIONS = {
-    dual = toggle_dual_subs,
+    below = function() toggle_place("below") end,
+    above = function() toggle_place("above") end,
     mute = function() mp.commandv("cycle", "mute") end,
     play = function() mp.commandv("cycle", "pause") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
@@ -843,7 +893,8 @@ mp.observe_property("osd-dimensions", "native", function()
 end)
 
 for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chapter-list",
-    "display-hidpi-scale" }) do
+    "display-hidpi-scale", "sid", "secondary-sid", "sub-visibility", "secondary-sub-visibility",
+    "track-list" }) do
     mp.observe_property(name, "native", redraw)
 end
 
