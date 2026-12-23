@@ -69,10 +69,10 @@ ends.
 - Drag the panel by its background. Double-click the background to reset it.
 - A vertical volume slider of its own shows with the panel, at the right edge at
   first. It is dragged and reset by its background in the same way, and has a
-  mute button.
+  mute button; the panel has no volume control of its own.
 - The chapter marks show while the pointer is at the timeline.
-- The mouse wheel seeks over the timeline and changes volume over the volume
-  slider.
+- The mouse wheel seeks over the timeline and changes volume over the
+  vertical slider.
 - The left button plays and pauses; the arrows go to the previous and next
   playlist item. The time on the right is what remains.
 - The buttons pick the audio track, the subtitle track, the second

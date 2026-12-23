@@ -42,7 +42,7 @@ local state = {
     pos = { x = 0.5, y = 0.82 },
     bar = { x = 0.97, y = 0.45 }, -- the vertical slider's centre, likewise
     dragged = false, -- the last finished press moved the panel
-    press = nil,  -- nil, or { kind = "drag" | "seek" | "volume" | "button", ... }
+    press = nil,  -- nil, or { kind = "drag" | "seek" | "vvolume" | "button", ... }
     thumb_shown = false,
 }
 
@@ -142,13 +142,11 @@ local function layout()
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
         -- A button is 32 units and its icon 22, so 4 between buttons leaves
-        -- 14 between icons; the slider has no padding, so 9 on its sides
-        -- leaves 14 there too.
-        play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-        subs = button(132), subs2 = button(168), audio = button(204), dual = button(240),
+        -- 14 between icons.
+        play = button(8), subs = button(44), subs2 = button(80), audio = button(116), dual = button(152),
         -- EN over PL, as their subtitles stand on the screen, beside the icon
         -- that turns on both.
-        above = box(274, 10, 30, 16), below = box(274, 26, 30, 16),
+        above = box(186, 10, 30, 16), below = box(186, 26, 30, 16),
         prev = button(312), list = button(348), next = button(384), full = button(420),
         seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
         bar = vbox(0, 0, BAR_W, BAR_H), vvolume = vbox(7, 28, 24, 106), vmute = vbox(3, 136, 32, 32),
@@ -159,7 +157,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "vmute", "mute", "play", "dual", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
+local BUTTONS = { "vmute", "play", "dual", "below", "above", "audio", "subs", "subs2", "list", "full", "prev", "next" }
 -- The vertical slider is drawn over the panel, so it comes first.
 local function hit(l, x, y)
     if inside(l.bar, x, y) then
@@ -167,9 +165,7 @@ local function hit(l, x, y)
         if inside(l.vmute, x, y) then return "vmute" end
         return "bar"
     end
-    for _, name in ipairs({ "seek", "volume" }) do
-        if inside(l[name], x, y) then return name end
-    end
+    if inside(l.seek, x, y) then return "seek" end
     for _, name in ipairs(BUTTONS) do
         if name ~= "vmute" and inside(l[name], x, y) then return name end
     end
@@ -502,7 +498,6 @@ end
 -- What a button does, as its tooltip says it.
 local TIPS = {
     play = function() return mp.get_property_bool("pause", false) and "Play" or "Pause" end,
-    mute = function() return mp.get_property_bool("mute", false) and "Unmute" or "Mute" end,
     vmute = function() return mp.get_property_bool("mute", false) and "Unmute" or "Mute" end,
     subs = function() return "Subtitles" end,
     subs2 = function() return "Second subtitles" end,
@@ -562,7 +557,7 @@ end
 -- line.
 local function draw_panel(out, l)
     local s = l.s
-    local p, tl, v = l.panel, l.seek, l.volume
+    local p, tl = l.panel, l.seek
     rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
     local hovered = draw_highlight(out, l, false)
 
@@ -570,7 +565,6 @@ local function draw_panel(out, l)
         icon(out, WHITE, padded(l[name], 5 * s), path)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
-    button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
     for _, name in ipairs({ "subs", "subs2", "audio", "dual", "prev", "list", "next" }) do
         button(name, ICONS[name])
     end
@@ -582,26 +576,6 @@ local function draw_panel(out, l)
             language(name))
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
-
-    local volume_max = mp.get_property_number("volume-max", 100)
-    local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
-    -- The volume is a small timeline: a thin position line over the panel, the
-    -- number at the other end, and a mark at 100% like a chapter's. Its
-    -- background, one shade on both sides of the line, is lighter than the panel,
-    -- so that it does not read as a part of the timeline under it.
-    local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 237, v.x0, v.y0, v.x1, v.y1, 2 * s)
-    if volume_max > 100 then
-        local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
-        rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
-    end
-    rect(out, WHITE, 0, clamp(vx - s, v.x0, v.x1 - 2 * s), v.y0, clamp(vx + s, v.x0 + 2 * s, v.x1), v.y1)
-    local pointer = state.mouse
-    if state.visible and pointer.hover and inside(v, pointer.x, pointer.y) then
-        rect(out, WHITE, 150, pointer.x - 0.5 * s, v.y0, pointer.x + 0.5 * s, v.y1)
-    end
-    text(out, level > 0.5 and v.x0 + 11 * s or v.x1 - 11 * s, (v.y0 + v.y1) / 2, 13 * s, WHITE,
-        string.format("%.0f", mp.get_property_number("volume", 0)))
 
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
@@ -746,7 +720,6 @@ local ACTIONS = {
     dual = toggle_dual_subs,
     below = function() toggle_place("below") end,
     above = function() toggle_place("above") end,
-    mute = function() mp.commandv("cycle", "mute") end,
     vmute = function() mp.commandv("cycle", "mute") end,
     play = function() mp.commandv("cycle", "pause") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
@@ -780,8 +753,6 @@ local function apply_press(l)
         -- Exact: a file may have a keyframe only at its start, to which a
         -- keyframe seek would go back.
         mp.commandv("seek", 100 * fraction(l.seek, m.x), "absolute-percent+exact")
-    elseif press.kind == "volume" then
-        mp.set_property_number("volume", mp.get_property_number("volume-max", 100) * fraction(l.volume, m.x))
     elseif press.kind == "vvolume" then
         local v = l.vvolume
         local level = clamp((v.y1 - m.y) / (v.y1 - v.y0), 0, 1)
@@ -832,7 +803,7 @@ local function on_left(event, routed)
         local name = hit(l, state.mouse.x, state.mouse.y)
         local on_bar = name == "bar" or name == "vvolume" or name == "vmute"
         if not name or on_bar ~= (routed == "bar") then name = routed or "panel" end
-        if name == "seek" or name == "volume" or name == "vvolume" then
+        if name == "seek" or name == "vvolume" then
             state.press = { kind = name }
             apply_press(l)
         elseif name == "panel" or name == "bar" then
@@ -876,7 +847,7 @@ local function on_wheel(direction, event)
     local name = l and hit(l, state.mouse.x, state.mouse.y)
     if name == "seek" then
         mp.commandv("seek", direction * opts.seek_step, "relative+exact")
-    elseif name == "volume" or name == "mute" or name == "vvolume" or name == "vmute" or name == "bar" then
+    elseif name == "vvolume" or name == "vmute" or name == "bar" then
         mp.commandv("add", "volume", direction * 2)
     end
 end
