@@ -293,7 +293,8 @@ assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
 move(at(144, 26)); assert(has("Switch to color style"), "an unknown style did not fall back to soft")
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square" }) do
-    for option, tip in pairs({ soft = "Switch to color style", color = "Switch to soft style" }) do
+    for option, tip in pairs({ soft = "Switch to color style", color = "Switch to tint style",
+        tint = "Switch to soft style" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -330,18 +331,25 @@ move(at(133, 11))
 assert(has("m 703.0 707.5 l 733.0 707.5") and has("Switch to color style"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
--- In "color" only the icon under the pointer takes a colour, each button its own;
--- in "soft" none does. The x of every button's middle, and its colour.
+-- In "color" the icon under the pointer and its highlight take a colour, each
+-- button its own; in "tint" only the icon does; in "soft" nothing does. The x of every button's middle, and its colour.
 local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 148, "C43DFF" }, { 184, "00D5FF" }, { 220, "008CFF" },
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
-for _, style in ipairs({ "color", "soft" }) do
+for _, style in ipairs({ "color", "tint", "soft" }) do
     reset(nil, 0, style)
     for _, c in ipairs(COLORS) do
         move(at(c[1], 26))
-        -- The highlight and the icon; the second subtitle button also has its "2".
-        local expected = style == "soft" and 0 or c[1] == 220 and 3 or 2
+        -- The icon, in "color" also the highlight; the second subtitle button
+        -- also has its "2".
+        local expected = style == "soft" and 0 or (c[1] == 220 and 2 or 1) + (style == "color" and 1 or 0)
         assert(overlay.shown and colored(c[2]) == expected, style .. " at " .. c[1] .. ": " .. colored(c[2]))
+        -- Which shape has what: the icon is opaque; the highlight under it is
+        -- the colour (alpha BE) in "color" and white (alpha D7) otherwise.
+        local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
+        assert(shaped(c[2], "00") == (style ~= "soft"), style .. " icon at " .. c[1])
+        assert(shaped(c[2], "BE") == (style == "color"), style .. " coloured highlight at " .. c[1])
+        assert(shaped("FFFFFF", "D7") == (style ~= "color"), style .. " white highlight at " .. c[1])
         -- No other icon takes a colour with it.
         local seen, total = {}, 0
         for _, other in ipairs(COLORS) do
@@ -354,8 +362,12 @@ for _, style in ipairs({ "color", "soft" }) do
     assert(not overlay.data:find("nan", 1, true), "broken path")
 end
 reset(nil, 0, "color")
-move(at(24, 26)); down()
-assert(colored("76E622") == 2, "no colour while pressed")
+move(at(130, 8)); move(at(24, 26)); down()
+assert(pressed and colored("76E622") == 2, "no colour while pressed")
+-- A colour is less transparent than white: alpha BE hex under it.
+assert(has("\\1c&H76E622&\\1a&HBE&"), "the coloured highlight is too faint")
+-- Dragged off the button, the press keeps nothing coloured.
+move(at(130, 8)); assert(overlay.shown and colored("76E622") == 0, "colour stays after the press left")
 up()
 
 -- Its chapter marks show only with the pointer at the timeline, inside it.
@@ -385,7 +397,10 @@ assert(has("Switch to color style"), "no tip on the style button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"color"', 1, true), "color not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("Switch to soft style") and has("\\1c&HC43DFF&"), "not switched to color")
+assert(has("Switch to tint style") and has("\\1c&HC43DFF&"), "not switched to color")
+click(at(144, 26))
+assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
+assert(has("Switch to soft style") and has("\\1c&HC43DFF&"), "not switched to tint")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"soft"', 1, true), "soft not saved")
 assert(has("Switch to color style") and not has("\\1c&HC43DFF&"), "not switched to soft")
@@ -396,11 +411,13 @@ assert(not has("Switch to"), "the tip stays after the pointer left the button")
 for _, corner in ipairs({ { 133, 11 }, { 163, 11 }, { 133, 41 }, { 163, 41 } }) do
     reset(nil, 0)
     move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Switch to soft style"), "button moved away: " .. corner[1] .. "," .. corner[2])
+    assert(has("Switch to tint style"), "button moved away: " .. corner[1] .. "," .. corner[2])
 end
 
 reset('{"x":0.500000,"y":0.820000,"style":"color"}', 0)
-move(at(144, 26)); assert(has("Switch to soft style"), "saved style not loaded")
+move(at(144, 26)); assert(has("Switch to tint style"), "saved style not loaded")
+reset('{"x":0.500000,"y":0.820000,"style":"tint"}', 0)
+move(at(144, 26)); assert(has("Switch to soft style"), "saved tint style not loaded")
 reset('{"x":0.500000,"y":0.820000,"style":"soft"}', 0, "color")
 move(at(144, 26)); assert(has("Switch to color style"), "option won over the saved style")
 
@@ -419,7 +436,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"color"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"color"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
