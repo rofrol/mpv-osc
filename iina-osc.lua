@@ -302,10 +302,10 @@ local function icon_set()
     end
 
     -- An arrow as one shape, so that nothing sticks out of its tip (x, y): a
-    -- head of two sides 8 long and a slanting shaft that reaches 7 across and
+    -- head of two sides 10 long and a slanting shaft that reaches 7 across and
     -- down, or up and left with `d` = -1; 2 wide, its ends and tip round.
     local function arrow(x, y, d)
-        local side, w, t = 8, 2, 7
+        local side, w, t = 10, 2, 7
         local h = w * math.sqrt(2) -- the shaft's width along an axis
         local p = { 0, 0, side, 0, side, w, w + h / 2, w, t + h / 4, t - h / 4, t - h / 4, t + h / 4,
             w, w + h / 2, w, side, 0, side }

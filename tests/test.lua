@@ -332,8 +332,8 @@ end
 -- their tips are at its corners, (3,3) of the grid, outside fullscreen, and near
 -- its middle, (10.5,10.5), in it; each path starts 1 down or up from the tip.
 -- It changes with the property, without the pointer.
--- A head's side (8 long) ends outwards at (10,3).
-local function outwards() return has("m 997.8 717.2") and has("1004.2 716.2") and not has("m 1004.6 722.2") end
+-- A head's side (10 long) ends outwards at (12,3).
+local function outwards() return has("m 997.8 717.2") and has("1006.0 716.2") and not has("m 1004.6 722.2") end
 local function inwards() return has("m 1004.6 722.2") and not has("m 997.8 717.2") end
 assert(outwards(), "arrows do not point outwards")
 props.fullscreen = true
