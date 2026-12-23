@@ -299,15 +299,17 @@ end
 
 local function join(...) return table.concat({ ... }, " ") end
 
--- One line weight for every icon; only play, pause and the speaker's body are
--- filled. No corner or line end is rounded, but for the frames' corners when `r`,
+-- One line weight for every icon but their frames, which are thinner and all of
+-- one size; only play, pause and the speaker's body are filled. No corner or line end is rounded, but for the frames' corners when `r`,
 -- in grid units, is above 0.
 local function icon_set(r)
     local function line(p) return stroke(2, p) end
 
     -- A screen-like frame.
-    local function frame(x0, y0, x1, y1)
-        if r == 0 then return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
+    local function frame()
+        local x0, y0, x1, y1 = 2, 4, 22, 20
+        local function edge(p) return stroke(1.5, p) end
+        if r == 0 then return edge({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
         local p = {}
         -- Clockwise, each corner with the directions into and out of it: a
         -- curve from `r` before it to `r` after it.
@@ -320,7 +322,7 @@ local function icon_set(r)
             end
         end
         p[#p + 1], p[#p + 2] = p[1], p[2]
-        return line(p)
+        return edge(p)
     end
 
     local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
@@ -331,9 +333,9 @@ local function icon_set(r)
         muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
             line({ 20, 8, 20, 16 })),
-        subs = join(frame(2, 4, 22, 20), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
+        subs = join(frame(), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
-        subs2 = frame(2, 4, 22, 20),
+        subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
@@ -342,9 +344,9 @@ local function icon_set(r)
         next = line({ 9, 5, 16, 12, 9, 19 }),
         -- A painter's palette, the style switch: its edge, and apart from it the
         -- paints, so that each can have a colour of its own.
-        style = frame(2, 2, 22, 22),
-        paints = { stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
-            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 }) },
+        style = frame(),
+        paints = { stroke(3, { 7.5, 11, 7.5, 11 }), stroke(3, { 12, 8.5, 12, 8.5 }),
+            stroke(3, { 16.5, 11, 16.5, 11 }), stroke(3, { 14, 15.5, 14, 15.5 }) },
     }
 end
 
