@@ -65,6 +65,7 @@ ends.
 
 ## Use
 
+- Each button says what it does while the pointer is over it.
 - Drag the panel by its background. Double-click the background to reset it.
 - The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the volume
