@@ -2,6 +2,7 @@
 -- Drives iina-osc.lua against a fake `mp` through mouse events only.
 
 local commands, props, observers, handlers, messages, keys, area, timer
+local said
 local now = 0
 local fade
 local overlay
@@ -22,16 +23,24 @@ local function reset(saved, fade_duration)
     function mp.create_osd_overlay() return overlay end
     function mp.get_time() return now end
     function mp.get_osd_size() return 1600, 900 end
-    function mp.get_property_number(n, d) return props[n] or d end
+    function mp.get_property_number(n, d) return tonumber(props[n]) or d end
+    function mp.osd_message(m) said = m end
     function mp.get_property_bool(n, d) if props[n] == nil then return d end return props[n] end
     function mp.get_property_native(n) return props[n] end
-    function mp.set_property_number(n, v) props[n] = v end
+    -- Like mpv 0.42, which silently keeps a track that the other one shows.
+    local OTHER = { sid = "secondary-sid", ["secondary-sid"] = "sid" }
+    function mp.set_property_number(n, v)
+        if OTHER[n] and tonumber(props[OTHER[n]]) == v then return true end
+        props[n] = v
+        return true
+    end
     function mp.set_property_bool(n, v) props[n] = v end
     function mp.set_property(n, v) props[n] = v end
     function mp.command_native() return path end
     function mp.observe_property(n, _, f) observers[n] = f end
     function mp.register_script_message(n, f) messages[n] = f end
-    function mp.add_key_binding(_, name, f, flags)
+    function mp.add_key_binding(key, name, f, flags)
+        if name == "dual-subs" then assert(key == "n", "dual subtitles key: " .. tostring(key)) end
         local wants = name == "left" or name:match("^wheel") ~= nil
         assert(wants == ((flags and flags.complex) == true), name)
         handlers[name] = f
@@ -425,5 +434,56 @@ up()
 local p = fresh()
 move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
 assert(saved_in(p):find('"x":0.437500', 1, true), saved_in(p))
+
+-- The button and the key show the Polish track at the bottom and the English
+-- one at the top, and turn both off when used again.
+fresh()
+local TRACKS = {
+    { type = "audio", id = 9, lang = "pol" },
+    { type = "sub", id = 1, lang = "pol", forced = true },
+    { type = "sub", id = 2, lang = "eng", ["hearing-impaired"] = true },
+    { type = "sub", id = 3, lang = "pl" },
+    { type = "sub", id = 4, lang = "en-US" },
+    { type = "sub", id = 5, lang = "fre" },
+}
+props["track-list"] = TRACKS
+local function subs()
+    return string.format("%s %s %s %s", tostring(props.sid), tostring(props["secondary-sid"]),
+        tostring(props["sub-pos"]), tostring(props["secondary-sub-pos"]))
+end
+move(at(256, 26))
+click(at(256, 26))
+assert(subs() == "3 4 100 0", "dual button: " .. subs())
+assert(props["sub-visibility"] == true and props["secondary-sub-visibility"] == true, "dual subtitles hidden")
+said = nil
+click(at(256, 26))
+assert(subs() == "no no 100 0" and said == "Subtitles off", "second click leaves subtitles: " .. subs())
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0", "dual key: " .. subs())
+-- Another layout or hidden subtitles are not "on": the button arranges them.
+props["secondary-sub-pos"] = 85
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0", "other layout turned off: " .. subs())
+props["sub-visibility"] = false
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0" and props["sub-visibility"] == true, "hidden subtitles turned off: " .. subs())
+-- The languages the other way round are swapped.
+props.sid, props["secondary-sid"] = 4, 3
+handlers["dual-subs"]()
+assert(subs() == "3 4 100 0", "swapped tracks: " .. subs())
+-- With one language missing the other still shows, and it is said.
+fresh()
+props["track-list"] = { { type = "sub", id = 7, lang = "pol" } }
+said = nil
+handlers["dual-subs"]()
+assert(subs() == "7 no 100 0" and said == "No subtitles in en,eng", "one language: " .. subs())
+handlers["dual-subs"]()
+assert(subs() == "no no 100 0", "one language stays on: " .. subs())
+-- With neither nothing changes.
+fresh()
+props["track-list"] = { { type = "sub", id = 5, lang = "fre" }, { type = "sub", id = 6 } }
+props.sid = 5
+handlers["dual-subs"]()
+assert(subs() == "5 nil nil nil" and said == "No subtitles in pl,pol or en,eng", "no language: " .. subs())
 
 print("ok")
