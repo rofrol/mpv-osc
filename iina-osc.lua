@@ -4,7 +4,7 @@
 -- lighter timeline that shows its extent; and "glow", "tint" whose timeline
 -- turns into "track"'s under the pointer; and "corners", "tint" that marks the
 -- timeline's ends under the pointer; and "flush", "corners" with those marks at
--- the very edge.
+-- the very edge; and "ends", with an upright line there instead.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -13,7 +13,7 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "tint",     -- "tint", "track", "glow", "corners" or "flush"
+    style = "tint",     -- "tint", "track", "glow", "corners", "flush" or "ends"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
     seek_step = 10,     -- seconds per wheel step over the timeline
@@ -22,7 +22,7 @@ local opts = {
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "flush", flush = "tint" }
+local NEXT_STYLE = { tint = "track", track = "glow", glow = "corners", corners = "flush", flush = "ends", ends = "tint" }
 if not NEXT_STYLE[opts.style] then
     msg.warn("unknown style '" .. tostring(opts.style) .. "', using tint")
     opts.style = "tint"
@@ -532,8 +532,9 @@ local function draw_panel(out, l)
     end
     -- "corners" and "flush" mark where the timeline starts and ends: a bottom
     -- corner at each, set in from the edge in "corners". In "flush" it lies on
-    -- the edge and follows the panel's rounded corner.
-    if (opts.style == "corners" or opts.style == "flush") and state.visible and at_seek then
+    -- the edge and follows the panel's rounded corner; "ends" has an upright
+    -- line there, as tall as the timeline.
+    if (opts.style == "corners" or opts.style == "flush" or opts.style == "ends") and state.visible and at_seek then
         local function bar(x0, y0, x1, y1)
             rect(out, WHITE, 160, math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1))
         end
@@ -543,6 +544,13 @@ local function draw_panel(out, l)
                 x, y = x + dx * 5 * s, y - 4 * s
                 bar(x, y - 1.2 * s, x + dx * 6 * s, y)
                 bar(x, y - 6 * s, x + dx * 1.2 * s, y - 1.2 * s)
+            elseif opts.style == "ends" then
+                -- The bottom is the part of the panel's corner within the line.
+                shape(out, WHITE, 160, 0, 0, function()
+                    return string.format("m %.1f %.1f l %.1f %.1f %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+                        x, tl.y0, x + dx * 1.2 * s, tl.y0, x + dx * 1.2 * s, y - 0.2 * s,
+                        x + dx * 0.5 * s, y - 0.5 * s, x, y - 1.2 * s, x, y - 2 * s)
+                end)
             else
                 local r, k = 2 * s, 0.9 * s -- the panel's corner, as rounded_path draws it
                 shape(out, WHITE, 160, 0, 0, function()

@@ -294,7 +294,7 @@ move(at(144, 26)); assert(has("Style: tint"), "an unknown style did not fall bac
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color" }) do
     for option, tip in pairs({ tint = "Style: tint", track = "Style: track", glow = "Style: glow",
-        corners = "Style: corners", flush = "Style: flush" }) do
+        corners = "Style: corners", flush = "Style: flush", ends = "Style: ends" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -337,7 +337,7 @@ local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 184, "00D5FF" }, { 220, "
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
 local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
-for _, style in ipairs({ "tint", "track", "glow", "corners", "flush" }) do
+for _, style in ipairs({ "tint", "track", "glow", "corners", "flush", "ends" }) do
     reset(nil, 0, style)
     -- The position line is red also without the pointer; "full" shares its red
     -- with a palette paint only.
@@ -406,9 +406,9 @@ end
 -- "corners" marks the timeline's ends, two thin bars in each bottom corner (alpha A0),
 -- only with the pointer at the timeline or during a seek drag.
 local function bars() return select(2, overlay.data:gsub("\\1a&HA0&", "")) end
-for _, style in ipairs({ "corners", "flush", "tint", "track", "glow" }) do
+for _, style in ipairs({ "corners", "flush", "ends", "tint", "track", "glow" }) do
     reset(nil, 0, style)
-    local marks = style == "corners" and 4 or style == "flush" and 2 or 0
+    local marks = style == "corners" and 4 or (style == "flush" or style == "ends") and 2 or 0
     move(at(130, 8))
     assert(overlay.shown and bars() == 0, style .. ": corners without the pointer")
     move(at(230, 66))
@@ -436,6 +436,15 @@ for _, style in ipairs({ "corners", "flush", "tint", "track", "glow" }) do
             "m 1030.0 771.5 l 1028.8 771.5 1028.8 776.3 1024.0 776.3 1024.0 777.5 1028.0 777.5 "
                 .. "b 1029.1 777.5 1030.0 776.6 1030.0 775.5" }) do
             assert(has(path), "no corner shape at " .. path)
+        end
+    end
+    -- "ends" has an upright line at each end, from the timeline's top (741.5)
+    -- down into the panel's rounded corner.
+    if style == "ends" then
+        for _, path in ipairs({
+            "m 570.0 741.5 l 571.2 741.5 571.2 777.3 b 570.5 777.0 570.0 776.3 570.0 775.5",
+            "m 1030.0 741.5 l 1028.8 741.5 1028.8 777.3 b 1029.5 777.0 1030.0 776.3 1030.0 775.5" }) do
+            assert(has(path), "no end line at " .. path)
         end
     end
     down(); move(at(130, 8))
@@ -495,6 +504,8 @@ assert(saved_in(p):find('"style":"corners"', 1, true) and has("Style: corners"),
 click(at(144, 26))
 assert(saved_in(p):find('"style":"flush"', 1, true) and has("Style: flush"), "not switched to flush")
 click(at(144, 26))
+assert(saved_in(p):find('"style":"ends"', 1, true) and has("Style: ends"), "not switched to ends")
+click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
 assert(has("Style: tint") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to tint")
 move(at(24, 26))
@@ -527,7 +538,7 @@ local kept = saved_in(p)
 assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"track"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
+click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
 other_player(p, '{"x":0.500000,"y":0.820000,"style":"track"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
