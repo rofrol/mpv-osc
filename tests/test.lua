@@ -279,7 +279,7 @@ reset(nil, 0)
 move(at(24, 26)); move(10, 10); timer()
 assert(not overlay.shown and not fade.timer.running)
 
-local function soft(saved) return reset(saved, 0, "soft") end
+local function tint(saved) return reset(saved, 0, "tint") end
 local function has(str) return overlay.data:find(str, 1, true) ~= nil end
 local function saved_in(path)
     local f = assert(io.open(path), "state not saved")
@@ -290,17 +290,16 @@ end
 reset(nil, 0, "other")
 move(at(24, 26)); click(at(24, 26))
 assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
-move(at(144, 26)); assert(has("Style: soft"), "an unknown style did not fall back to soft")
+move(at(144, 26)); assert(has("Style: tint"), "an unknown style did not fall back to tint")
 -- A removed look: a saved choice of it gives way to the option.
-for _, removed in ipairs({ "iina", "uosc", "square" }) do
-    for option, tip in pairs({ soft = "Style: soft", color = "Style: color",
-        tint = "Style: tint" }) do
+for _, removed in ipairs({ "iina", "uosc", "square", "soft", "color" }) do
+    for option, tip in pairs({ tint = "Style: tint", track = "Style: track" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
 end
 
-soft()
+tint()
 move(at(24, 24))
 assert(has("01:40") and has("-15:00") and captured(), "panel not shown")
 click(at(24, 24)); assert(last() == "cycle pause", last())
@@ -317,7 +316,7 @@ timer()
 assert(not overlay.shown, "panel does not hide")
 
 -- Slightly rounded corners, and icons with sharp ones.
-soft()
+tint()
 move(at(24, 24))
 assert(has("m 572.0 698.5 l"), "panel corners are not slightly rounded")
 -- The pause bar's first vertex (icon grid 5,3 in the box at 578+6, 708.5+6).
@@ -328,28 +327,28 @@ assert(has("800.1 716.2"), "frame corner is not pointed")
 -- The style button is as large as the others, so is its highlight: the pointer
 -- in the corner of a 32 unit button is on it.
 move(at(133, 11))
-assert(has("m 703.0 707.5 l 733.0 707.5") and has("Style: soft"), "style button is smaller than the others")
+assert(has("m 703.0 707.5 l 733.0 707.5") and has("Style: tint"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
--- In "color" the icon under the pointer and its highlight take a colour, each
--- button its own; in "tint" only the icon does; in "soft" nothing does. The x of every button's middle, and its colour.
+-- Only the icon under the pointer takes a colour, each button its own, on a
+-- white highlight. The x of every button's middle, and its colour.
 local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 184, "00D5FF" }, { 220, "008CFF" },
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
-for _, style in ipairs({ "color", "tint", "soft" }) do
+local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
+for _, style in ipairs({ "tint", "track" }) do
     reset(nil, 0, style)
+    -- The position line is red also without the pointer; "full" shares its red
+    -- with a palette paint only.
+    move(at(130, 8))
+    assert(overlay.shown and colored("0000FF") == 1, style .. ": no red position line")
     for _, c in ipairs(COLORS) do
         move(at(c[1], 26))
-        -- The icon, in "color" also the highlight; the second subtitle button
-        -- also has its "2".
-        local expected = style == "soft" and 0 or (c[1] == 220 and 2 or 1) + (style == "color" and 1 or 0)
+        -- The icon; the second subtitle button also has its "2".
+        local expected = c[1] == 220 and 2 or 1
         assert(overlay.shown and colored(c[2]) == expected, style .. " at " .. c[1] .. ": " .. colored(c[2]))
-        -- Which shape has what: the icon is opaque; the highlight under it is
-        -- the colour (alpha BE) in "color" and white (alpha D7) otherwise.
-        local function shaped(color, alpha) return has("\\1c&H" .. color .. "&\\1a&H" .. alpha .. "&") end
-        assert(shaped(c[2], "00") == (style ~= "soft"), style .. " icon at " .. c[1])
-        assert(shaped(c[2], "BE") == (style == "color"), style .. " coloured highlight at " .. c[1])
-        assert(shaped("FFFFFF", "D7") == (style ~= "color"), style .. " white highlight at " .. c[1])
+        assert(shaped(c[2], "00"), style .. " icon at " .. c[1])
+        assert(shaped("FFFFFF", "D7"), style .. " white highlight at " .. c[1])
         -- No other icon takes a colour with it.
         local seen, total = {}, 0
         for _, other in ipairs(COLORS) do
@@ -360,33 +359,41 @@ for _, style in ipairs({ "color", "tint", "soft" }) do
     move(at(130, 8))
     for _, c in ipairs(COLORS) do assert(colored(c[2]) == 0, "coloured without the pointer: " .. c[2]) end
     assert(not overlay.data:find("nan", 1, true), "broken path")
-end
--- The palette of the style button takes several colours at once.
-for _, style in ipairs({ "color", "tint", "soft" }) do
-    reset(nil, 0, style)
+
+    -- The palette of the style button takes several colours at once: its edge
+    -- and four paints.
     move(at(148, 26))
-    -- The edge and the four paints.
     for _, paint in ipairs({ "C43DFF", "553BFF", "00D5FF", "76E622", "FFB000" }) do
-        -- In "color" the highlight under them has the edge's colour too.
-        local expected = style == "soft" and 0 or style == "color" and paint == "C43DFF" and 2 or 1
-        assert(colored(paint) == expected, style .. " palette: " .. paint)
+        assert(colored(paint) == 1, style .. " palette: " .. paint)
     end
-    assert(has(style == "color" and "\\1c&HC43DFF&\\1a&HBE&" or "\\1c&HFFFFFF&\\1a&HD7&"), style .. " palette highlight")
+    assert(shaped("FFFFFF", "D7"), style .. " palette highlight")
     move(at(130, 8))
     assert(overlay.shown and colored("553BFF") == 0, "palette coloured without the pointer")
+
+    move(at(24, 26)); down()
+    assert(pressed and colored("76E622") == 1, "no colour while pressed")
+    -- Dragged off the button, the press keeps nothing coloured.
+    move(at(130, 8)); assert(overlay.shown and colored("76E622") == 0, "colour stays after the press left")
+    up()
+
+    -- The timeline is never filled with red; only "track" has a lighter one,
+    -- from end to end (y 741.5, 2 units round: 570..1030).
+    local function lighter() return shaped("FFFFFF", "E4") and has("m 572.0 741.5 l 1028.0 741.5") end
+    for _, point in ipairs({ { 130, 8 }, { 230, 66 } }) do
+        move(at(point[1], point[2]))
+        assert(lighter() == (style == "track"), style .. ": timeline background")
+        assert(colored("4D4DFF") == 0 and colored("0000FF") == 1, style .. ": red on the timeline")
+        assert(shaped("0000FF", "00"), style .. ": the position line is not opaque")
+    end
+    -- A seek drag that leaves the timeline fills nothing with red either.
+    move(at(230, 66)); down(); move(at(130, 8))
+    assert(overlay.shown and colored("4D4DFF") == 0 and colored("0000FF") == 1 and shaped("0000FF", "00"),
+        style .. ": red during a seek drag")
+    up()
 end
 
-reset(nil, 0, "color")
-move(at(130, 8)); move(at(24, 26)); down()
-assert(pressed and colored("76E622") == 2, "no colour while pressed")
--- A colour is less transparent than white: alpha BE hex under it.
-assert(has("\\1c&H76E622&\\1a&HBE&"), "the coloured highlight is too faint")
--- Dragged off the button, the press keeps nothing coloured.
-move(at(130, 8)); assert(overlay.shown and colored("76E622") == 0, "colour stays after the press left")
-up()
-
 -- Its chapter marks show only with the pointer at the timeline, inside it.
-soft()
+tint()
 props["chapter-list"] = { { time = 0 }, { time = 500 } }
 move(at(130, 8))
 local unmarked = drawn()
@@ -400,42 +407,22 @@ down(); overlay.data = ""; move(at(130, 8))
 assert(has("m 799.2 741.5 l 800.8 741.5"), "marks gone during a seek drag")
 up()
 
--- In "color" and "tint" the watched part is red while the pointer is at the
--- timeline or seeks; in "soft" it never is.
-for _, style in ipairs({ "color", "tint", "soft" }) do
-    reset(nil, 0, style)
-    local function red() return has("\\1c&H4D4DFF&\\1a&H78&"), has("\\1c&H0000FF&\\1a&H00&") end
-    move(at(130, 8))
-    local fill, line = red()
-    assert(overlay.shown and not fill and not line, style .. ": red without the pointer")
-    move(at(230, 66))
-    fill, line = red()
-    assert(fill == (style ~= "soft") and line == (style ~= "soft"), style .. ": watched part")
-    down(); move(at(130, 8))
-    fill = red()
-    assert(fill == (style ~= "soft"), style .. ": red gone during a seek drag")
-    up()
-end
-
 -- The panel is dragged by its background.
-local p = soft()
+local p = tint()
 move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
 assert(saved_in(p):find('"x":0.437500', 1, true), saved_in(p))
 
 -- The style button names the style, switches, and the choice is saved.
 p = reset(nil, 0)
 move(at(144, 26))
-assert(has("Style: soft"), "no tip on the style button")
+assert(has("Style: tint"), "no tip on the style button")
 click(at(144, 26))
-assert(saved_in(p):find('"style":"color"', 1, true), "color not saved")
+assert(saved_in(p):find('"style":"track"', 1, true), "track not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("Style: color") and has("\\1c&H553BFF&"), "not switched to color")
+assert(has("Style: track") and has("m 572.0 741.5 l 1028.0 741.5"), "not switched to track")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
-assert(has("Style: tint") and has("\\1c&H553BFF&"), "not switched to tint")
-click(at(144, 26))
-assert(saved_in(p):find('"style":"soft"', 1, true), "soft not saved")
-assert(has("Style: soft") and not has("\\1c&H553BFF&"), "not switched to soft")
+assert(has("Style: tint") and not has("m 572.0 741.5 l 1028.0 741.5"), "not switched to tint")
 move(at(24, 26))
 assert(not has("Style: "), "the tip stays after the pointer left the button")
 
@@ -443,15 +430,13 @@ assert(not has("Style: "), "the tip stays after the pointer left the button")
 for _, corner in ipairs({ { 133, 11 }, { 163, 11 }, { 133, 41 }, { 163, 41 } }) do
     reset(nil, 0)
     move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Style: color"), "button moved away: " .. corner[1] .. "," .. corner[2])
+    assert(has("Style: track"), "button moved away: " .. corner[1] .. "," .. corner[2])
 end
 
-reset('{"x":0.500000,"y":0.820000,"style":"color"}', 0)
-move(at(144, 26)); assert(has("Style: color"), "saved style not loaded")
-reset('{"x":0.500000,"y":0.820000,"style":"tint"}', 0)
-move(at(144, 26)); assert(has("Style: tint"), "saved tint style not loaded")
-reset('{"x":0.500000,"y":0.820000,"style":"soft"}', 0, "color")
-move(at(144, 26)); assert(has("Style: soft"), "option won over the saved style")
+reset('{"x":0.500000,"y":0.820000,"style":"track"}', 0)
+move(at(144, 26)); assert(has("Style: track"), "saved style not loaded")
+reset('{"x":0.500000,"y":0.820000,"style":"tint"}', 0, "track")
+move(at(144, 26)); assert(has("Style: tint"), "option won over the saved style")
 
 -- A save writes only what changed: another player's other field stays.
 p = reset(nil, 0)
@@ -462,20 +447,20 @@ local function other_player(path, data)
     local f = assert(io.open(path, "w")); f:write(data); f:close()
 end
 p = reset(nil, 0)
-other_player(p, '{"x":0.500000,"y":0.820000,"style":"color"}')
+other_player(p, '{"x":0.500000,"y":0.820000,"style":"track"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 local kept = saved_in(p)
-assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"color"', 1, true), kept)
+assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"track"', 1, true), kept)
 -- Nor does an earlier choice of this player replace a later one of another.
 p = reset(nil, 0)
-click(at(144, 26)); click(at(144, 26)); click(at(144, 26))
-other_player(p, '{"x":0.500000,"y":0.820000,"style":"color"}')
+click(at(144, 26)); click(at(144, 26))
+other_player(p, '{"x":0.500000,"y":0.820000,"style":"track"}')
 move(at(130, 8)); down(); move(at(30, 8)); up()
 kept = saved_in(p)
-assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"color"', 1, true), "an earlier choice won: " .. kept)
+assert(kept:find('"x":0.437500', 1, true) and kept:find('"style":"track"', 1, true), "an earlier choice won: " .. kept)
 p = reset(nil, 0)
 other_player(p, '{"x":0.250000,"y":0.250000}')
 click(at(144, 26))
-assert(saved_in(p) == '{"x":0.250000,"y":0.250000,"style":"color"}', saved_in(p))
+assert(saved_in(p) == '{"x":0.250000,"y":0.250000,"style":"track"}', saved_in(p))
 
 print("ok")
