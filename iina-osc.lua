@@ -145,7 +145,7 @@ local function layout()
         return {
             w = w, h = h, s = s,
             panel = box(0, 0, PANEL_W, PANEL_H),
-            play = button(8), mute = button(44), volume = box(78, 16, 46, 20),
+            play = button(8), mute = button(44), volume = box(78, 10, 48, 32),
             style = style,
             subs = button(168), subs2 = button(204), audio = button(240),
             prev = button(312), list = button(348), next = button(384), full = button(420),
@@ -528,8 +528,8 @@ end
 local function draw_uosc(out, l)
     local s = l.s
     local p, tl, v = l.panel, l.timeline, l.volume
-    rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 14 * s)
-    local hovered = draw_highlight(out, l, 6)
+    rect(out, "000000", opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
+    local hovered = draw_highlight(out, l, 4)
 
     icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
@@ -541,21 +541,30 @@ local function draw_uosc(out, l)
 
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
-    -- A thin track and an upright handle, like the timeline's position line.
-    local vy, vx = (v.y0 + v.y1) / 2, v.x0 + (v.x1 - v.x0) * level
-    rect(out, DARK, 0, v.x0, vy - 2 * s, v.x1, vy + 2 * s, 2 * s)
-    rect(out, WHITE, 0, v.x0, vy - 2 * s, vx, vy + 2 * s, 2 * s)
-    rect(out, WHITE, 0, vx - 1.5 * s, vy - 8 * s, vx + 1.5 * s, vy + 8 * s, 1.5 * s)
+    -- The volume is a small timeline: a thin position line over the panel, the
+    -- number at the other end, and a mark at 100% like a chapter's. The faint
+    -- fill shows how far it reaches.
+    local vx = v.x0 + (v.x1 - v.x0) * level
+    rect(out, WHITE, 232, v.x0, v.y0, v.x1, v.y1, 4 * s)
+    if volume_max > 100 then
+        local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
+        rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 7 * s)
+    end
+    rect(out, WHITE, 0, clamp(vx - s, v.x0, v.x1 - 2 * s), v.y0, clamp(vx + s, v.x0 + 2 * s, v.x1), v.y1)
+    local pointer = state.mouse
+    if state.visible and pointer.hover and inside(v, pointer.x, pointer.y) then
+        rect(out, WHITE, 150, pointer.x - 0.5 * s, v.y0, pointer.x + 0.5 * s, v.y1)
+    end
+    text(out, level > 0.5 and v.x0 + 14 * s or v.x1 - 14 * s, (v.y0 + v.y1) / 2, 13 * s, WHITE,
+        string.format("%.0f", mp.get_property_number("volume", 0)))
 
     local time = mp.get_property_number("time-pos", 0)
     local duration = mp.get_property_number("duration", 0)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
-    -- The lines stop above the panel's rounded corners.
-    local foot = tl.y1 - 8 * s
-    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), foot)
+    rect(out, WHITE, 0, clamp(x - s, tl.x0, tl.x1 - 2 * s), tl.y0, clamp(x + s, tl.x0 + 2 * s, tl.x1), tl.y1)
     local m = state.mouse
     if state.visible and m.hover and inside(tl, m.x, m.y) then
-        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, foot)
+        rect(out, WHITE, 150, m.x - 0.5 * s, tl.y0, m.x + 0.5 * s, tl.y1)
     end
     -- Chapter marks: short lines inside the timeline, only with the pointer at it.
     local press, at_seek = state.press
