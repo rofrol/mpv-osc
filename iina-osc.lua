@@ -301,6 +301,12 @@ local function icon_set()
         return stroke(1.5, p)
     end
 
+    -- An arrow in the frame's line: its head's two sides meet at the tip (x, y),
+    -- and its shaft comes from the tail, `dx` and `dy` away.
+    local function arrow(x, y, dx, dy)
+        return join(stroke(1.5, { x + dx, y, x, y, x, y + dy }), stroke(1.5, { x, y, x + dx, y + dy }))
+    end
+
     local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
     return {
         play = polygon(0, { 6, 3, 21, 12, 6, 21 }),
@@ -314,8 +320,10 @@ local function icon_set()
         subs2 = frame(),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
-        full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
-            line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
+        -- A screen with two arrows: outwards to enter fullscreen, inwards to
+        -- leave it.
+        full = join(frame(), arrow(7, 7, 4, 4), arrow(17, 17, -4, -4)),
+        unfull = join(frame(), arrow(10.8, 10.8, -4, -4), arrow(13.2, 13.2, 4, 4)),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
     }
@@ -446,9 +454,10 @@ local function draw_panel(out, l)
     end
     button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
+    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next" }) do
         button(name, ICONS[name])
     end
+    button("full", mp.get_property_bool("fullscreen", false) and ICONS.unfull or ICONS.full)
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
@@ -711,7 +720,10 @@ local switching_until = 0
 
 mp.observe_property("fullscreen", "bool", function()
     switching_until = mp.get_time() + 1
-    if state.visible then restart_hide_timer() end
+    if state.visible then
+        restart_hide_timer()
+        render() -- the fullscreen button shows the state
+    end
 end)
 
 mp.observe_property("mouse-pos", "native", function(_, mouse)
