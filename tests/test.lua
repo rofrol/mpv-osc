@@ -290,11 +290,11 @@ end
 reset(nil, 0, "other")
 move(at(24, 26)); click(at(24, 26))
 assert(last() == "cycle pause" and has("m 572.0 698.5 l"), "unknown style")
-move(at(144, 26)); assert(has("Switch to color style"), "an unknown style did not fall back to soft")
+move(at(144, 26)); assert(has("Style: soft"), "an unknown style did not fall back to soft")
 -- A removed look: a saved choice of it gives way to the option.
 for _, removed in ipairs({ "iina", "uosc", "square" }) do
-    for option, tip in pairs({ soft = "Switch to color style", color = "Switch to tint style",
-        tint = "Switch to soft style" }) do
+    for option, tip in pairs({ soft = "Style: soft", color = "Style: color",
+        tint = "Style: tint" }) do
         reset('{"x":0.500000,"y":0.820000,"style":"' .. removed .. '"}', 0, option)
         move(at(144, 26)); assert(has(tip), "a removed style was loaded: " .. removed)
     end
@@ -328,7 +328,7 @@ assert(has("800.1 716.2"), "frame corner is not pointed")
 -- The style button is as large as the others, so is its highlight: the pointer
 -- in the corner of a 32 unit button is on it.
 move(at(133, 11))
-assert(has("m 703.0 707.5 l 733.0 707.5") and has("Switch to color style"), "style button is smaller than the others")
+assert(has("m 703.0 707.5 l 733.0 707.5") and has("Style: soft"), "style button is smaller than the others")
 assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- In "color" the icon under the pointer and its highlight take a colour, each
@@ -405,36 +405,36 @@ local p = soft()
 move(at(4, 4)); down(); move(at(4 - 100, 4)); up()
 assert(saved_in(p):find('"x":0.437500', 1, true), saved_in(p))
 
--- The style button says what it does, switches, and the choice is saved.
+-- The style button names the style, switches, and the choice is saved.
 p = reset(nil, 0)
 move(at(144, 26))
-assert(has("Switch to color style"), "no tip on the style button")
+assert(has("Style: soft"), "no tip on the style button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"color"', 1, true), "color not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("Switch to tint style") and has("\\1c&H553BFF&"), "not switched to color")
+assert(has("Style: color") and has("\\1c&H553BFF&"), "not switched to color")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
-assert(has("Switch to soft style") and has("\\1c&H553BFF&"), "not switched to tint")
+assert(has("Style: tint") and has("\\1c&H553BFF&"), "not switched to tint")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"soft"', 1, true), "soft not saved")
-assert(has("Switch to color style") and not has("\\1c&H553BFF&"), "not switched to soft")
+assert(has("Style: soft") and not has("\\1c&H553BFF&"), "not switched to soft")
 move(at(24, 26))
-assert(not has("Switch to"), "the tip stays after the pointer left the button")
+assert(not has("Style: "), "the tip stays after the pointer left the button")
 
 -- Every corner of the button switches and stays on the button.
 for _, corner in ipairs({ { 133, 11 }, { 163, 11 }, { 133, 41 }, { 163, 41 } }) do
     reset(nil, 0)
     move(at(corner[1], corner[2])); click(at(corner[1], corner[2]))
-    assert(has("Switch to tint style"), "button moved away: " .. corner[1] .. "," .. corner[2])
+    assert(has("Style: color"), "button moved away: " .. corner[1] .. "," .. corner[2])
 end
 
 reset('{"x":0.500000,"y":0.820000,"style":"color"}', 0)
-move(at(144, 26)); assert(has("Switch to tint style"), "saved style not loaded")
+move(at(144, 26)); assert(has("Style: color"), "saved style not loaded")
 reset('{"x":0.500000,"y":0.820000,"style":"tint"}', 0)
-move(at(144, 26)); assert(has("Switch to soft style"), "saved tint style not loaded")
+move(at(144, 26)); assert(has("Style: tint"), "saved tint style not loaded")
 reset('{"x":0.500000,"y":0.820000,"style":"soft"}', 0, "color")
-move(at(144, 26)); assert(has("Switch to color style"), "option won over the saved style")
+move(at(144, 26)); assert(has("Style: soft"), "option won over the saved style")
 
 -- A save writes only what changed: another player's other field stays.
 p = reset(nil, 0)
