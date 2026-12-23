@@ -194,6 +194,12 @@ move(at(400, 26)); assert(captured(), "panel is back where it was")
 click(at(230, 66)); assert(last() == "seek 50 absolute-percent+exact", last())
 click(at(123, 26)); assert(props.volume == 100, props.volume)
 
+-- A drag seeks exactly too: a keyframe seek would go back to the last keyframe.
+reset()
+move(at(230, 66)); down(); move(at(345, 66))
+assert(pressed and last() == "seek 75 absolute-percent+exact", "drag: " .. last())
+up()
+
 -- Dragging the background moves the panel, clamps it and saves the position.
 local path = reset()
 move(at(130, 8)); down(); move(at(130 - 200, 8 - 300)); up()
