@@ -89,6 +89,7 @@ local function reset(saved, fade_duration)
             local w, h = s:match('"width":(%d+),"height":(%d+)')
             if w then return { width = tonumber(w), height = tonumber(h) } end
         end,
+        getpid = function() return 4242 end,
         format_json = function(t)
             assert(type(t.chapters) == "boolean", "chapters saved as a " .. type(t.chapters))
             for key in pairs(t) do
@@ -711,5 +712,47 @@ fresh()
 move(at(130, 8))
 assert(has("m 791.2 713.2") and has("735.8"), "play is not large in the middle")
 click(at(211, 45)); assert(last() == "cycle pause", "play's corner: " .. last())
+
+-- Another window may save while this one is open: a save writes what changed
+-- here and keeps the rest of the file.
+local THEIRS = '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":true}'
+local function after_theirs(act)
+    local file = fresh()
+    local f = assert(io.open(file, "w")); f:write(THEIRS); f:close()
+    act()
+    return saved_in(file)
+end
+local function expect(name, act, wanted)
+    local got = after_theirs(act)
+    assert(got == wanted, name .. " overwrote the other window: " .. got)
+end
+local off = THEIRS:gsub("true", "false")
+do
+    local file = fresh()
+    local f = assert(io.open(file, "w")); f:write(off); f:close()
+    local rename, from = os.rename, nil
+    os.rename = function(a, b) from = a; return rename(a, b) end
+    move(at(130, 8)); click(at(364, 26))
+    os.rename = rename
+    assert(saved_in(file) == THEIRS, "the chapter button overwrote the other window: " .. saved_in(file))
+    assert(from == file .. ".4242.tmp", "temporary file not this window's own: " .. tostring(from))
+end
+do
+    local file = fresh()
+    local f = assert(io.open(file, "w")); f:write("garbage"); f:close()
+    move(at(130, 8)); click(at(364, 26))
+    assert(saved_in(file) == '{"x":0.500000,"y":0.820000,"vx":0.970000,"vy":0.450000,"chapters":true}',
+        "an unreadable file is not replaced: " .. saved_in(file))
+end
+expect("turning on and off", function() move(at(130, 8)); click(at(364, 26)); click(at(364, 26)) end,
+    '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":false}')
+expect("a panel drag", function() move(at(4, 4)); down(); move(at(-96, 4)); up() end,
+    '{"x":0.437500,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
+expect("a slider drag", function() move(at(130, 8)); move(1536, 330); down(); move(736, 330); up() end,
+    '{"x":0.100000,"y":0.200000,"vx":0.470000,"vy":0.450000,"chapters":true}')
+expect("a panel reset", function() move(at(4, 4)); down(); key("MBTN_LEFT_DBL"); up() end,
+    '{"x":0.500000,"y":0.820000,"vx":0.300000,"vy":0.400000,"chapters":true}')
+expect("a slider reset", function() move(at(130, 8)); move(1536, 330); down(); key("MBTN_LEFT_DBL"); up() end,
+    '{"x":0.100000,"y":0.200000,"vx":0.970000,"vy":0.450000,"chapters":true}')
 
 print("ok")
