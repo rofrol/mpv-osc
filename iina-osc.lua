@@ -1,6 +1,6 @@
--- A draggable on-screen controller for mpv, with thumbfast support, in four
--- looks: "iina", "uosc", after https://github.com/tomasklaen/uosc, and the
--- uosc one with slightly rounded corners, "soft", or none, "square".
+-- A draggable on-screen controller for mpv, with thumbfast support, with the
+-- look of https://github.com/tomasklaen/uosc, slightly rounded corners and sharp
+-- icons: "soft", and "color", where the icons take a colour under the pointer.
 -- Drag the panel by its background; double-click the background to reset it.
 
 local mp = require "mp"
@@ -9,20 +9,19 @@ local utils = require "mp.utils"
 local options = require "mp.options"
 
 local opts = {
-    style = "iina",     -- "iina", "uosc", "soft" or "square"
+    style = "soft",     -- "soft" or "color"
     scale = 1,          -- extra size factor
     hide_timeout = 1.5, -- seconds without mouse movement before the panel hides (UI behaviour)
-    seek_step = 10,     -- seconds for the rewind and forward buttons
+    seek_step = 10,     -- seconds per wheel step over the timeline
     bg_alpha = 40,      -- panel transparency, 0 (opaque) to 255
     fade_duration = 0.2, -- seconds of the fade-out, 0 to hide at once (UI animation)
 }
 options.read_options(opts, "iina-osc")
 -- The looks, in the order the style button goes through them.
-local NEXT_STYLE = { iina = "uosc", uosc = "soft", soft = "square", square = "iina" }
-local STYLE_NAME = { iina = "IINA", uosc = "uosc", soft = "soft", square = "square" }
+local NEXT_STYLE = { soft = "color", color = "soft" }
 if not NEXT_STYLE[opts.style] then
-    msg.warn("unknown style '" .. tostring(opts.style) .. "', using iina")
-    opts.style = "iina"
+    msg.warn("unknown style '" .. tostring(opts.style) .. "', using soft")
+    opts.style = "soft"
 end
 if not (opts.scale > 0) then opts.scale = 1 end
 if not (opts.hide_timeout > 0) then opts.hide_timeout = 1.5 end
@@ -32,7 +31,7 @@ if not (opts.fade_duration >= 0 and opts.fade_duration <= 10) then opts.fade_dur
 
 -- Panel geometry in layout units; one unit is `s` OSD pixels.
 local PANEL_W, PANEL_H = 460, 79
-local UOSC_TIMELINE_H = 36
+local TIMELINE_H = 36
 
 local overlay = mp.create_osd_overlay("ass-events")
 local thumbfast = { width = 0, height = 0, disabled = true }
@@ -45,7 +44,6 @@ local state = {
     dragged = false, -- the last finished press moved the panel
     press = nil,  -- nil, or { kind = "drag" | "seek" | "volume" | "button", ... }
     thumb_shown = false,
-    remaining = false,
 }
 
 local hide_timer, fade_timer
@@ -127,7 +125,7 @@ local function layout()
     local w, h = mp.get_osd_size()
     if not w or w <= 0 or h <= 0 then return nil end
     local hidpi = mp.get_property_number("display-hidpi-scale", 1)
-    -- Constant in points, like IINA: the same size windowed and in fullscreen.
+    -- Constant in points: the same size windowed and in fullscreen.
     local s = hidpi * opts.scale
     s = math.min(s, w / (PANEL_W + 8), h / (PANEL_H + 8))
 
@@ -139,44 +137,18 @@ local function layout()
         return { x0 = x + ux * s, y0 = y + uy * s, x1 = x + (ux + uw) * s, y1 = y + (uy + uh) * s }
     end
 
-    -- Both looks have the same panel and style button, so that the button stays
-    -- under the pointer after a switch.
-    local style = box(132, 14, 24, 24)
-
-    if opts.style ~= "iina" then
-        local function button(ux) return box(ux, 10, 32, 32) end
-        local timeline = box(0, PANEL_H - UOSC_TIMELINE_H, PANEL_W, UOSC_TIMELINE_H)
-        return {
-            w = w, h = h, s = s,
-            panel = box(0, 0, PANEL_W, PANEL_H),
-            -- A button is 32 units and its icon 22, so 4 between buttons leaves
-            -- 14 between icons; the slider has no padding, so 9 on its sides
-            -- leaves 14 there too. The style button stays over the IINA one.
-            play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
-            style = button(132),
-            subs = button(168), subs2 = button(204), audio = button(240),
-            prev = button(312), list = button(348), next = button(384), full = button(420),
-            timeline = timeline, seek = timeline,
-        }
-    end
-
+    local function button(ux) return box(ux, 10, 32, 32) end
     return {
         w = w, h = h, s = s,
         panel = box(0, 0, PANEL_W, PANEL_H),
-        style = style,
-        mute = box(14, 14, 24, 24),
-        volume = box(44, 18, 70, 16),
-        back = box(168, 9, 34, 34),
-        play = box(212, 8, 36, 36),
-        forward = box(258, 9, 34, 34),
-        audio = box(314, 14, 24, 24),
-        subs = box(342, 14, 24, 24),
-        subs2 = box(370, 14, 24, 24),
-        list = box(398, 14, 24, 24),
-        full = box(426, 14, 24, 24),
-        time_left = box(12, 51, 62, 16),
-        seek = box(80, 51, 300, 16),
-        time_right = box(386, 51, 62, 16),
+        -- A button is 32 units and its icon 22, so 4 between buttons leaves
+        -- 14 between icons; the slider has no padding, so 9 on its sides
+        -- leaves 14 there too.
+        play = button(8), mute = button(44), volume = box(85, 14, 38, 24),
+        style = button(132),
+        subs = button(168), subs2 = button(204), audio = button(240),
+        prev = button(312), list = button(348), next = button(384), full = button(420),
+        seek = box(0, PANEL_H - TIMELINE_H, PANEL_W, TIMELINE_H),
     }
 end
 
@@ -184,8 +156,7 @@ local function inside(box, x, y)
     return x >= box.x0 and x <= box.x1 and y >= box.y0 and y <= box.y1
 end
 
-local BUTTONS = { "mute", "back", "play", "forward", "audio", "subs", "subs2", "list", "full", "time_right",
-    "prev", "next", "style" }
+local BUTTONS = { "mute", "play", "audio", "subs", "subs2", "list", "full", "prev", "next", "style" }
 local SLIDERS = { "seek", "volume" }
 
 local function hit(l, x, y)
@@ -193,8 +164,7 @@ local function hit(l, x, y)
         if inside(l[name], x, y) then return name end
     end
     for _, name in ipairs(BUTTONS) do
-        -- A style lays out only its own buttons.
-        if l[name] and inside(l[name], x, y) then return name end
+        if inside(l[name], x, y) then return name end
     end
     if inside(l.panel, x, y) then return "panel" end
     return nil
@@ -207,7 +177,7 @@ end
 ---------------------------------------------------------------------------
 -- Drawing
 
-local WHITE, GREY, LIGHT, DARK, BLACK = "FFFFFF", "A0A0A0", "C8C8C8", "555555", "1E1A1A"
+local WHITE, GREY, BLACK = "FFFFFF", "A0A0A0", "1E1A1A"
 
 -- An alpha value with the fade applied.
 local function faded(alpha)
@@ -221,7 +191,6 @@ local function shape(out, color, alpha, x, y, path)
 end
 
 local function rounded_path(x0, y0, x1, y1, r)
-    if opts.style == "square" then r = 0 elseif opts.style == "soft" and r then r = r / 2 end
     r = math.max(0, math.min(r or 0, (x1 - x0) / 2, (y1 - y0) / 2))
     local k = r * 0.45 -- distance of the Bezier control points from the corner
     return string.format(
@@ -235,13 +204,6 @@ end
 
 local function rect(out, color, alpha, x0, y0, x1, y1, r)
     shape(out, color, alpha, 0, 0, function() return rounded_path(x0, y0, x1, y1, r) end)
-end
-
--- A thin line around a rounded rectangle: the outline of an invisible fill.
-local function outline(out, color, alpha, box, r, width)
-    out[#out + 1] = string.format(
-        "{\\an7\\pos(0,0)\\shad0\\1a&HFF&\\bord%.1f\\3c&H%s&\\3a&H%02X&\\p1}%s{\\p0}",
-        width, color, faded(alpha), rounded_path(box.x0, box.y0, box.x1, box.y1, r))
 end
 
 ---------------------------------------------------------------------------
@@ -272,27 +234,9 @@ local function polygon(r, p)
     return table.concat(parts, " ")
 end
 
--- A line through the points, `width` thick with round ends and joints.
+-- A line through the points, `width` thick with square ends and pointed (miter)
+-- joints. The path is closed when it ends where it starts.
 local function stroke(width, p)
-    local parts, half = {}, width / 2
-    for i = 1, #p - 3, 2 do
-        local x0, y0, x1, y1 = p[i], p[i + 1], p[i + 2], p[i + 3]
-        local angle = math.atan2(y1 - y0, x1 - x0)
-        local outlined = {}
-        for _, cap in ipairs({ { x0, y0, math.pi / 2 }, { x1, y1, -math.pi / 2 } }) do
-            for step = 0, 6 do
-                local a = angle + cap[3] + step * math.pi / 6
-                outlined[#outlined + 1] = point(cap[1] + half * math.cos(a), cap[2] + half * math.sin(a))
-            end
-        end
-        parts[#parts + 1] = "m " .. outlined[1] .. " l " .. table.concat(outlined, " ", 2)
-    end
-    return table.concat(parts, " ")
-end
-
--- The same line with square ends and pointed (miter) joints. The path is closed
--- when it ends where it starts.
-local function sharp_stroke(width, p)
     local half, parts, segments = width / 2, {}, {}
     local closed = #p > 4 and math.abs(p[1] - p[#p - 1]) < 0.01 and math.abs(p[2] - p[#p]) < 0.01
     for i = 1, #p - 3, 2 do
@@ -354,42 +298,26 @@ end
 local function join(...) return table.concat({ ... }, " ") end
 
 -- One line weight for every icon; only play, pause and the speaker's body are
--- filled. The `square` set leaves no corner or line end rounded.
-local function icon_set(square)
-    local LINE, CORNER = 2, square and 0 or 1.5
-    local stroke = square and sharp_stroke or stroke
-    local function line(p) return stroke(LINE, p) end
+-- filled. No corner or line end is rounded.
+local function icon_set()
+    local function line(p) return stroke(2, p) end
 
     -- A screen-like frame.
-    local function frame(x0, y0, x1, y1, r)
-        if square then return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }) end
-        local p = {}
-        for _, c in ipairs({ { x0 + r, y0 + r, 180 }, { x1 - r, y0 + r, 270 }, { x1 - r, y1 - r, 0 },
-            { x0 + r, y1 - r, 90 } }) do
-            for _, v in ipairs(arc(c[1], c[2], r, c[3], c[3] + 90)) do p[#p + 1] = v end
-        end
-        p[#p + 1], p[#p + 2] = p[1], p[2]
-        return line(p)
+    local function frame(x0, y0, x1, y1)
+        return line({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 })
     end
 
-    local SPEAKER = polygon(CORNER, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
-    -- A circle open at the top with an arrow head; the seek step is written inside.
-    local FORWARD = join(line(arc(12, 13, 9.5, -35, 270)), polygon(CORNER, { 11, -0.5, 17, 3.5, 11, 7.5 }))
-    -- Mirrored, so its subpaths all run the other way together.
-    local BACK = FORWARD:gsub("(%-?[%d.]+) (%-?[%d.]+)", function(x, y) return point(24 - x, y) end)
-
+    local SPEAKER = polygon(0, { 2, 8.5, 6, 8.5, 12, 3.5, 12, 20.5, 6, 15.5, 2, 15.5 })
     return {
-        play = polygon(CORNER, { 6, 3, 21, 12, 6, 21 }),
-        pause = join(polygon(CORNER, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(CORNER, { 14, 3, 19, 3, 19, 21, 14, 21 })),
-        back = BACK,
-        forward = FORWARD,
+        play = polygon(0, { 6, 3, 21, 12, 6, 21 }),
+        pause = join(polygon(0, { 5, 3, 10, 3, 10, 21, 5, 21 }), polygon(0, { 14, 3, 19, 3, 19, 21, 14, 21 })),
         speaker = join(SPEAKER, line(arc(11, 12, 5.5, -45, 45)), line(arc(11, 12, 10, -48, 48))),
         muted = join(SPEAKER, line({ 15.5, 9, 21.5, 15 }), line({ 21.5, 9, 15.5, 15 })),
         audio = join(line({ 4, 10, 4, 14 }), line({ 9.3, 6, 9.3, 18 }), line({ 14.6, 3, 14.6, 21 }),
             line({ 20, 8, 20, 16 })),
-        subs = join(frame(2, 4, 22, 20, 4), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
+        subs = join(frame(2, 4, 22, 20), line({ 6.5, 14.5, 10, 14.5 }), line({ 14, 14.5, 17.5, 14.5 })),
         -- The second subtitle track: an empty frame with "2" written inside.
-        subs2 = frame(2, 4, 22, 20, 4),
+        subs2 = frame(2, 4, 22, 20),
         list = join(line({ 4, 6, 4, 6 }), line({ 4, 12, 4, 12 }), line({ 4, 18, 4, 18 }),
             line({ 9, 6, 21, 6 }), line({ 9, 12, 21, 12 }), line({ 9, 18, 21, 18 })),
         full = join(line({ 3, 9, 3, 3, 9, 3 }), line({ 15, 3, 21, 3, 21, 9 }),
@@ -397,18 +325,12 @@ local function icon_set(square)
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
         -- A painter's palette: the style switch.
-        style = join(square and frame(2, 2, 22, 22, 0) or line(arc(12, 12, 10, 0, 360)), stroke(3, { 7.5, 10, 7.5, 10 }),
+        style = join(frame(2, 2, 22, 22), stroke(3, { 7.5, 10, 7.5, 10 }),
             stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
     }
 end
 
-local ICON_SETS = { round = icon_set(false), square = icon_set(true) }
-
-local function icons()
-    -- "soft" rounds its panel a little, but not its icons.
-    local sharp = opts.style == "square" or opts.style == "soft"
-    return sharp and ICON_SETS.square or ICON_SETS.round
-end
+local ICONS = icon_set()
 
 -- Scales an icon's 24x24 grid into `box`.
 local function icon(out, color, box, path)
@@ -475,7 +397,7 @@ local function draw_preview(out, l)
     local half = math.max(tw / 2, 30 * s)
     local cx = clamp(m.x, half + 4, l.w - half - 4)
 
-    rect(out, BLACK, opts.bg_alpha, cx - half - 3 * s, top - 3 * s, cx + half + 3 * s, top + height, 4 * s)
+    rect(out, BLACK, opts.bg_alpha, cx - half - 3 * s, top - 3 * s, cx + half + 3 * s, top + height, 2 * s)
     local ty = top + th + 8 * s
     if title then
         text(out, cx, ty, 11 * s, GREY, title)
@@ -503,16 +425,28 @@ local function padded(b, pad)
     return { x0 = b.x0 + pad, y0 = b.y0 + pad, x1 = b.x1 - pad, y1 = b.y1 - pad }
 end
 
+-- The colour each button takes under the pointer in the "color" style, written
+-- as ASS wants it: blue, green, red.
+local HOVER_COLORS = {
+    play = "76E622", mute = "FFB000", style = "C43DFF", subs = "00D5FF", subs2 = "008CFF",
+    audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
+}
+
+local function color_of(name, hovered)
+    return opts.style == "color" and name == hovered and HOVER_COLORS[name] or WHITE
+end
+
 -- The button under the pointer, or the one being pressed, is highlighted.
-local function draw_highlight(out, l, radius)
+local function draw_highlight(out, l)
     local s = l.s
     local m, press = state.mouse, state.press
     local hovered = state.visible and m.hover and hit(l, m.x, m.y)
     if press and not (press.kind == "button" and press.name == hovered) then hovered = nil end
     for _, name in ipairs(BUTTONS) do
-        if name == hovered and l[name] then
+        if name == hovered then
             local b = l[name]
-            rect(out, WHITE, 215, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, radius * s)
+            -- A colour needs less transparency than white to show.
+            rect(out, color_of(name, hovered), color_of(name, hovered) == WHITE and 215 or 190, b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s, 2 * s)
         end
     end
     return hovered
@@ -521,93 +455,32 @@ end
 -- Says what the style button does, above it where there is room.
 local function draw_style_tip(out, l)
     local s, b = l.s, l.style
-    local label = "Switch to " .. STYLE_NAME[NEXT_STYLE[opts.style]] .. " style"
+    local label = "Switch to " .. NEXT_STYLE[opts.style] .. " style"
     local half, height = 64 * s, 18 * s
     local cx = clamp((b.x0 + b.x1) / 2, half, l.w - half)
     local top = l.panel.y0 - height - 4 * s
     if top < 0 then top = l.panel.y1 + 4 * s end
-    rect(out, BLACK, 0, cx - half, top, cx + half, top + height, 4 * s)
+    rect(out, BLACK, 0, cx - half, top, cx + half, top + height, 2 * s)
     text(out, cx, top + height / 2, 12 * s, WHITE, label)
-end
-
-local function draw_iina(out, l)
-    local s = l.s
-    local p = l.panel
-    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 16 * s)
-    outline(out, WHITE, 215, p, 16 * s, 0.7 * s)
-    local hovered = draw_highlight(out, l, 7)
-    local m, press = state.mouse, state.press
-
-    local muted = mp.get_property_bool("mute", false)
-    icon(out, LIGHT, padded(l.mute, 3 * s), muted and icons().muted or icons().speaker)
-
-    local function slider(box, value, knob_w, knob_h)
-        local cy = (box.y0 + box.y1) / 2
-        local x = box.x0 + (box.x1 - box.x0) * value
-        rect(out, DARK, 0, box.x0, cy - 2 * s, box.x1, cy + 2 * s, 2 * s)
-        rect(out, GREY, 0, box.x0, cy - 2 * s, x, cy + 2 * s, 2 * s)
-        return x, cy, function()
-            rect(out, WHITE, 0, x - knob_w * s / 2, cy - knob_h * s / 2,
-                x + knob_w * s / 2, cy + knob_h * s / 2, math.min(knob_w, knob_h) * s / 2)
-        end
-    end
-
-    local volume_max = mp.get_property_number("volume-max", 100)
-    local volume = mp.get_property_number("volume", 0)
-    local _, _, volume_knob = slider(l.volume, clamp(volume / volume_max, 0, 1), 12, 9)
-    volume_knob()
-
-    for _, name in ipairs({ "back", "forward" }) do
-        local b = l[name]
-        icon(out, LIGHT, padded(b, 4 * s), icons()[name])
-        text(out, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + 1.5 * s, 11 * s, LIGHT,
-            string.format("%g", opts.seek_step))
-    end
-    icon(out, WHITE, padded(l.play, 6 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
-    for _, name in ipairs({ "style", "audio", "subs", "subs2", "list", "full" }) do
-        icon(out, LIGHT, padded(l[name], 3 * s), icons()[name])
-    end
-    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 12 * s, LIGHT, "2")
-
-    local time = mp.get_property_number("time-pos", 0)
-    local duration = mp.get_property_number("duration", 0)
-    local _, cy, seek_knob = slider(l.seek, duration > 0 and clamp(time / duration, 0, 1) or 0, 4, 14)
-    -- Chapter marks show only while the pointer is at the seek bar, so that a
-    -- film with many of them keeps a smooth bar.
-    local at_seek
-    if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(l.seek, m.x, m.y) end
-    if state.visible and at_seek and duration > 0 then
-        for _, c in ipairs(mp.get_property_native("chapter-list") or {}) do
-            if c.time > 0 and c.time < duration then
-                local x = l.seek.x0 + (l.seek.x1 - l.seek.x0) * c.time / duration
-                rect(out, GREY, 0, x - 0.6 * s, cy - 8 * s, x + 0.6 * s, cy - 4 * s)
-            end
-        end
-    end
-    seek_knob()
-
-    local right = state.remaining and ("-" .. format_time(duration - time)) or format_time(duration)
-    text(out, (l.time_left.x0 + l.time_left.x1) / 2, cy, 15 * s, LIGHT, format_time(time))
-    text(out, (l.time_right.x0 + l.time_right.x1) / 2, cy, 15 * s, LIGHT, right)
-
-    return hovered
 end
 
 -- uosc's look: flat black, small corners, a tall timeline with a thin position
 -- line.
-local function draw_uosc(out, l)
+local function draw_panel(out, l)
     local s = l.s
-    local p, tl, v = l.panel, l.timeline, l.volume
-    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 4 * s)
-    local hovered = draw_highlight(out, l, 4)
+    local p, tl, v = l.panel, l.seek, l.volume
+    rect(out, BLACK, opts.bg_alpha, p.x0, p.y0, p.x1, p.y1, 2 * s)
+    local hovered = draw_highlight(out, l)
 
-    icon(out, WHITE, padded(l.play, 5 * s), mp.get_property_bool("pause", false) and icons().play or icons().pause)
-    icon(out, WHITE, padded(l.mute, 5 * s), mp.get_property_bool("mute", false) and icons().muted or icons().speaker)
-    for _, name in ipairs({ "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
-        icon(out, WHITE, padded(l[name], 5 * s), icons()[name])
+    local function button(name, path)
+        icon(out, color_of(name, hovered), padded(l[name], 5 * s), path)
     end
-    icon(out, WHITE, padded(l.style, 5 * s), icons().style)
-    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, WHITE, "2")
+    button("play", mp.get_property_bool("pause", false) and ICONS.play or ICONS.pause)
+    button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
+    for _, name in ipairs({ "style", "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
+        button(name, ICONS[name])
+    end
+    text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, color_of("subs2", hovered), "2")
 
     local volume_max = mp.get_property_number("volume-max", 100)
     local level = clamp(mp.get_property_number("volume", 0) / volume_max, 0, 1)
@@ -616,8 +489,8 @@ local function draw_uosc(out, l)
     -- than the panel, and lighter still up to the level, so that it does not
     -- read as a part of the timeline under it.
     local vx = v.x0 + (v.x1 - v.x0) * level
-    rect(out, WHITE, 228, v.x0, v.y0, v.x1, v.y1, 4 * s)
-    if level > 0 then rect(out, WHITE, 228, v.x0, v.y0, vx, v.y1, 4 * s) end
+    rect(out, WHITE, 228, v.x0, v.y0, v.x1, v.y1, 2 * s)
+    if level > 0 then rect(out, WHITE, 228, v.x0, v.y0, vx, v.y1, 2 * s) end
     if volume_max > 100 then
         local nx = v.x0 + (v.x1 - v.x0) * 100 / volume_max
         rect(out, GREY, 0, nx - 0.8 * s, v.y0, nx + 0.8 * s, v.y0 + 6 * s)
@@ -679,7 +552,7 @@ local function render()
     end
 
     local out = {}
-    local hovered = (opts.style == "iina" and draw_iina or draw_uosc)(out, l)
+    local hovered = draw_panel(out, l)
 
     if state.visible then draw_preview(out, l) else clear_thumb() end
     if hovered == "style" then draw_style_tip(out, l) end
@@ -695,26 +568,17 @@ end
 local ACTIONS = {
     mute = function() mp.commandv("cycle", "mute") end,
     play = function() mp.commandv("cycle", "pause") end,
-    back = function() mp.commandv("seek", -opts.seek_step, "relative+exact") end,
-    forward = function() mp.commandv("seek", opts.seek_step, "relative+exact") end,
     audio = function() mp.commandv("script-binding", "select/select-aid") end,
     subs = function() mp.commandv("script-binding", "select/select-sid") end,
     subs2 = function() mp.commandv("script-binding", "select/select-secondary-sid") end,
     list = function() mp.commandv("script-binding", "select/select-playlist") end,
     full = function() mp.commandv("cycle", "fullscreen") end,
-    time_right = function() state.remaining = not state.remaining end,
     prev = function() mp.commandv("playlist-prev") end,
     next = function() mp.commandv("playlist-next") end,
     style = function()
         opts.style = NEXT_STYLE[opts.style]
         save_state(opts.style)
     end,
-}
-
--- Right click on the arrows changes the playlist item.
-local ALT_ACTIONS = {
-    back = function() mp.commandv("playlist-prev") end,
-    forward = function() mp.commandv("playlist-next") end,
 }
 
 local function drag_to(l, x, y)
@@ -802,13 +666,6 @@ local function on_left(event)
     end
 end
 
-local function on_right()
-    refresh_mouse()
-    local l = layout()
-    local name = l and hit(l, state.mouse.x, state.mouse.y)
-    if ALT_ACTIONS[name] then ALT_ACTIONS[name]() end
-end
-
 local function on_double()
     refresh_mouse()
     local l = layout()
@@ -839,7 +696,8 @@ end
 local HANDLERS = {
     { "MBTN_LEFT", "left", on_left, { complex = true } },
     { "MBTN_LEFT_DBL", "left-double", on_double },
-    { "MBTN_RIGHT", "right", on_right },
+    -- Does nothing, so that a right click on the panel does not reach the player.
+    { "MBTN_RIGHT", "right", function() end },
     { "WHEEL_UP", "wheel-up", function(e) on_wheel(1, e) end, { complex = true, scalable = true } },
     { "WHEEL_DOWN", "wheel-down", function(e) on_wheel(-1, e) end, { complex = true, scalable = true } },
 }
@@ -880,7 +738,7 @@ fade_timer = mp.add_periodic_timer(1 / 60, render)
 fade_timer:kill()
 
 -- While the window switches to or from fullscreen mpv reports for a moment that
--- the pointer has left it; the panel stays, like IINA's.
+-- the pointer has left it; the panel stays.
 local switching_until = 0
 
 mp.observe_property("fullscreen", "bool", function()

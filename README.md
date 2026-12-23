@@ -1,9 +1,8 @@
 # mpv-osc
 
 A draggable on-screen controller for mpv, with
-[thumbfast](https://github.com/po5/thumbfast) thumbnails, in four looks:
-IINA-like (the default), one after
-[uosc](https://github.com/tomasklaen/uosc), and that one with slightly rounded or square corners. Tested with mpv 0.42
+[thumbfast](https://github.com/po5/thumbfast) thumbnails, with the look of
+[uosc](https://github.com/tomasklaen/uosc). Tested with mpv 0.42
 on macOS. On Windows the panel position is not saved reliably.
 
 ![The panel over the Big Buck Bunny trailer](docs/screenshots/panel.jpg)
@@ -58,27 +57,23 @@ pass `--script-opts=thumbfast-tone_mapping=no`, to avoid the message.
 
 ## Styles
 
-The palette button goes through the four looks, `iina`, `uosc`, `soft` and
-`square`; the choice is remembered and wins over the `style` option. Without a
-choice, `style=` in the options, or `--script-opts=iina-osc-style=soft`, picks
-one. All four are the same floating panel with the same behaviour. The uosc one
-has small corners, a tall timeline with a thin position line, chapter marks
-inside it, and previous and next buttons in place of the 10 s arrows. It borrows
-only the look of uosc. The soft one is the uosc one with the corners of the panel,
-volume slider and tooltips half as round and the square one's sharp icons; the
-square one has no rounded corner at all.
+The panel floats over the video: black, with slightly rounded corners, sharp
+icons, and a tall timeline with a thin position line and chapter marks inside
+it. It borrows only the look of uosc. There are two styles, and the palette
+button switches between them: `soft` (the default), with white icons, and
+`color`, where the icon under the pointer takes its own colour. The choice is
+remembered and wins over the `style` option. Without a choice, `style=` in the
+options, or `--script-opts=iina-osc-style=color`, picks one.
 
 ## Use
 
 - Drag the panel by its background. Double-click the background to reset it.
-- In the IINA look the rewind and forward arrows seek 10 s; right-click goes to
-  the previous or next playlist item.
 - The chapter marks show while the pointer is at the timeline.
 - The mouse wheel seeks over the timeline and changes volume over the volume
   slider.
-- In the IINA look, click the right-hand time to switch between duration and
-  remaining time; the uosc look shows the remaining time.
-- The right-hand buttons pick the audio track, the subtitle track, the second
+- The left button plays and pauses; the arrows go to the previous and next
+  playlist item. The time on the right is what remains.
+- The buttons pick the audio track, the subtitle track, the second
   subtitle track (the button with "2") and the playlist item, and toggle fullscreen.
 
 ## Options
@@ -86,7 +81,7 @@ square one has no rounded corner at all.
 `~/.config/mpv/script-opts/iina-osc.conf`:
 
 ```
-style=iina
+style=soft
 scale=1
 hide_timeout=1.5
 seek_step=10
