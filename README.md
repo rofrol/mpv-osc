@@ -62,7 +62,8 @@ icons, and a tall timeline with a thin position line and chapter marks inside
 it. It borrows only the look of uosc. There are three styles, and the palette
 button goes through them: `soft` (the default), with white icons; `color`, where
 the icon under the pointer and its highlight take their own colour; and `tint`,
-where only the icon does. The choice is remembered and wins over the `style` option. Without a choice, `style=` in the
+where only the icon does. In both, the palette
+button shows its paints in four colours under the pointer. The choice is remembered and wins over the `style` option. Without a choice, `style=` in the
 options, or `--script-opts=iina-osc-style=color`, picks one.
 
 ## Use

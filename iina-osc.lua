@@ -325,9 +325,11 @@ local function icon_set()
             line({ 21, 15, 21, 21, 15, 21 }), line({ 9, 21, 3, 21, 3, 15 })),
         prev = line({ 15, 5, 8, 12, 15, 19 }),
         next = line({ 9, 5, 16, 12, 9, 19 }),
-        -- A painter's palette: the style switch.
-        style = join(frame(2, 2, 22, 22), stroke(3, { 7.5, 10, 7.5, 10 }),
-            stroke(3, { 12, 7, 12, 7 }), stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 })),
+        -- A painter's palette, the style switch: its edge, and apart from it the
+        -- paints, so that each can have a colour of its own.
+        style = frame(2, 2, 22, 22),
+        paints = { stroke(3, { 7.5, 10, 7.5, 10 }), stroke(3, { 12, 7, 12, 7 }),
+            stroke(3, { 16.5, 10, 16.5, 10 }), stroke(3, { 14, 16.5, 14, 16.5 }) },
     }
 end
 
@@ -429,9 +431,12 @@ end
 -- The colour each button takes under the pointer in the "color" and "tint"
 -- styles, written as ASS wants it: blue, green, red.
 local HOVER_COLORS = {
-    play = "76E622", mute = "FFB000", style = "C43DFF", subs = "00D5FF", subs2 = "008CFF",
+    play = "76E622", mute = "FFB000", subs = "00D5FF", subs2 = "008CFF",
     audio = "FF4DA8", prev = "D4E600", list = "FFD000", next = "D4E600", full = "553BFF",
 }
+
+-- The paints of the style button's palette under the pointer, in those styles.
+local PAINT_COLORS = { "553BFF", "00D5FF", "76E622", "FFB000" }
 
 local function color_of(name, hovered)
     return opts.style ~= "soft" and name == hovered and HOVER_COLORS[name] or WHITE
@@ -482,6 +487,10 @@ local function draw_panel(out, l)
     button("mute", mp.get_property_bool("mute", false) and ICONS.muted or ICONS.speaker)
     for _, name in ipairs({ "style", "subs", "subs2", "audio", "prev", "list", "next", "full" }) do
         button(name, ICONS[name])
+    end
+    for i, paint in ipairs(ICONS.paints) do
+        local color = opts.style ~= "soft" and hovered == "style" and PAINT_COLORS[i] or WHITE
+        icon(out, color, padded(l.style, 5 * s), paint)
     end
     text(out, (l.subs2.x0 + l.subs2.x1) / 2, (l.subs2.y0 + l.subs2.y1) / 2, 13 * s, color_of("subs2", hovered), "2")
 

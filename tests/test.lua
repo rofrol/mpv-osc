@@ -333,7 +333,7 @@ assert(not overlay.data:find("nan", 1, true), "broken path")
 
 -- In "color" the icon under the pointer and its highlight take a colour, each
 -- button its own; in "tint" only the icon does; in "soft" nothing does. The x of every button's middle, and its colour.
-local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 148, "C43DFF" }, { 184, "00D5FF" }, { 220, "008CFF" },
+local COLORS = { { 24, "76E622" }, { 60, "FFB000" }, { 184, "00D5FF" }, { 220, "008CFF" },
     { 256, "FF4DA8" }, { 328, "D4E600" }, { 364, "FFD000" }, { 400, "D4E600" }, { 436, "553BFF" } }
 local function colored(color) return select(2, overlay.data:gsub("\\1c&H" .. color .. "&", "")) end
 for _, style in ipairs({ "color", "tint", "soft" }) do
@@ -361,6 +361,18 @@ for _, style in ipairs({ "color", "tint", "soft" }) do
     for _, c in ipairs(COLORS) do assert(colored(c[2]) == 0, "coloured without the pointer: " .. c[2]) end
     assert(not overlay.data:find("nan", 1, true), "broken path")
 end
+-- The palette of the style button takes several colours at once.
+for _, style in ipairs({ "color", "tint", "soft" }) do
+    reset(nil, 0, style)
+    move(at(148, 26))
+    for _, paint in ipairs({ "553BFF", "00D5FF", "76E622", "FFB000" }) do
+        assert(colored(paint) == (style == "soft" and 0 or 1), style .. " palette: " .. paint)
+    end
+    assert(has("\\1c&HFFFFFF&\\1a&HD7&"), style .. " palette highlight")
+    move(at(130, 8))
+    assert(overlay.shown and colored("553BFF") == 0, "palette coloured without the pointer")
+end
+
 reset(nil, 0, "color")
 move(at(130, 8)); move(at(24, 26)); down()
 assert(pressed and colored("76E622") == 2, "no colour while pressed")
@@ -397,13 +409,13 @@ assert(has("Switch to color style"), "no tip on the style button")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"color"', 1, true), "color not saved")
 -- The pointer has not moved: the button is still under it.
-assert(has("Switch to tint style") and has("\\1c&HC43DFF&"), "not switched to color")
+assert(has("Switch to tint style") and has("\\1c&H553BFF&"), "not switched to color")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"tint"', 1, true), "tint not saved")
-assert(has("Switch to soft style") and has("\\1c&HC43DFF&"), "not switched to tint")
+assert(has("Switch to soft style") and has("\\1c&H553BFF&"), "not switched to tint")
 click(at(144, 26))
 assert(saved_in(p):find('"style":"soft"', 1, true), "soft not saved")
-assert(has("Switch to color style") and not has("\\1c&HC43DFF&"), "not switched to soft")
+assert(has("Switch to color style") and not has("\\1c&H553BFF&"), "not switched to soft")
 move(at(24, 26))
 assert(not has("Switch to"), "the tip stays after the pointer left the button")
 
