@@ -330,10 +330,10 @@ for _, edge in ipairs({ { "724.8", "727.2" }, { "760.8", "763.2" } }) do
 end
 -- The fullscreen icon (from x 995), two arrows without a frame, shows the state:
 -- their tips are at its corners, (3,3) of the grid, outside fullscreen, and near
--- its middle, (10.5,10.5), in it; each path starts 0.6 down or up from the tip.
+-- its middle, (10.5,10.5), in it; each path starts 1 down or up from the tip.
 -- It changes with the property, without the pointer.
-local function outwards() return has("m 997.8 716.8") and not has("m 1004.6 722.6") end
-local function inwards() return has("m 1004.6 722.6") and not has("m 997.8 716.8") end
+local function outwards() return has("m 997.8 717.2") and not has("m 1004.6 722.2") end
+local function inwards() return has("m 1004.6 722.2") and not has("m 997.8 717.2") end
 assert(outwards(), "arrows do not point outwards")
 props.fullscreen = true
 observers.fullscreen("fullscreen", true)
