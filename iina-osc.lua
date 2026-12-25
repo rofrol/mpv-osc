@@ -19,6 +19,7 @@ local opts = {
     dual_bottom = "pl,pol", -- language codes of the subtitles shown at the bottom
     dual_top = "en,eng",    -- and of those shown at the top
     dual_key = "n",         -- the key of both, empty for none
+    drag_seek = true,       -- hold the button on the picture and drag to shuttle
 }
 options.read_options(opts, "iina-osc")
 if not (opts.scale > 0) then opts.scale = 1 end
@@ -43,6 +44,7 @@ local sub_overlay = mp.create_osd_overlay("ass-events")
 -- Never shown: libass measures the text on it, for the panel's size.
 local sub_measure = mp.create_osd_overlay("ass-events")
 sub_measure.compute_bounds, sub_measure.hidden = true, true
+local drag_overlay = mp.create_osd_overlay("ass-events") -- the shuttle's speed
 local thumbfast = { width = 0, height = 0, disabled = true }
 
 local state = {
@@ -1151,6 +1153,122 @@ local function on_wheel(direction, event)
     end
 end
 
+---------------------------------------------------------------------------
+-- Shuttle: the button held on the picture and dragged sideways seeks, the
+-- faster the farther. A click without a drag pauses, as before.
+
+local DRAG_SECTION = SECTION .. "-drag"
+local DRAG_DEAD = 12        -- points the pointer may move and still click
+local DRAG_REACH = 0.45     -- of the window's width, to the top speed
+local DRAG_SLOWEST, DRAG_DOUBLINGS = 2, 6 -- 2x to 128x
+local DRAG_EASE = 0.4       -- seconds the speed takes to close most of a change (UI feel)
+local DRAG_FRAME = 0.05     -- seconds between steps of the motion (UI animation)
+local drag
+
+local function draw_shuttle()
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return end
+    local unit = mp.get_property_number("display-hidpi-scale", 1) * opts.scale
+    local speed = math.abs(drag.rate)
+    local label
+    if speed < 0.5 then
+        label = "II"
+    else
+        label = string.format(drag.rate < 0 and "\226\151\128\226\151\128  %d\195\151" or "%d\195\151  \226\150\182\226\150\182",
+            math.floor(speed + 0.5))
+    end
+    local moved = drag.target - drag.from
+    local where = format_time(drag.target) .. "   " .. (moved < 0 and "\226\136\146" or "+") .. format_time(math.abs(moved))
+    local function line(y, size, str)
+        return string.format("{\\an5\\pos(%.1f,%.1f)\\fs%.1f\\bord%.1f\\shad0\\1c&HFFFFFF&\\3c&H000000&}%s",
+            w / 2, y, size, 2 * unit, str)
+    end
+    drag_overlay.res_x, drag_overlay.res_y = w, h
+    drag_overlay.data = line(h * 0.2, 44 * unit, label) .. "\n" .. line(h * 0.2 + 40 * unit, 22 * unit, where)
+    drag_overlay:update()
+end
+
+-- One seek at a time: the next goes where the time has got to meanwhile, when
+-- mpv says the last one is done.
+local function shuttle_seek()
+    if not drag or not drag.active or drag.flying or drag.failed or math.abs(drag.target - drag.sought) < 0.1 then return end
+    if mp.commandv("seek", drag.target, math.abs(drag.rate) > 4 and "absolute+keyframes" or "absolute+exact") then
+        drag.sought, drag.flying = drag.target, true
+    else
+        drag.failed = true -- mpv has logged why; nothing to try again
+    end
+end
+
+local function shuttle_step()
+    if not drag or not drag.active then return end
+    local now = mp.get_time()
+    local dt = now - drag.at
+    drag.at = now
+    local w = mp.get_osd_size()
+    if not w or w <= 0 then return end
+    local dead = DRAG_DEAD * mp.get_property_number("display-hidpi-scale", 1)
+    local dx = state.mouse.x - drag.x
+    local goal = 0
+    if math.abs(dx) > dead then
+        local far = clamp((math.abs(dx) - dead) / (w * DRAG_REACH), 0, 1)
+        goal = (dx < 0 and -1 or 1) * DRAG_SLOWEST * 2 ^ (DRAG_DOUBLINGS * far)
+    end
+    drag.rate = drag.rate + (goal - drag.rate) * (1 - math.exp(-dt / DRAG_EASE))
+    -- A stream may not know its length: then only the start bounds it.
+    local duration = mp.get_property_number("duration")
+    drag.target = math.max(drag.target + drag.rate * dt, 0)
+    if duration then drag.target = math.min(drag.target, math.max(duration - 0.5, 0)) end
+    shuttle_seek()
+    draw_shuttle()
+end
+
+local function shuttle_move()
+    if not drag or drag.active then return end
+    local dead = DRAG_DEAD * mp.get_property_number("display-hidpi-scale", 1)
+    local position = mp.get_property_number("time-pos")
+    if math.abs(state.mouse.x - drag.x) <= dead then return end
+    drag.moved = true -- no longer a click, whether or not the file can be shuttled
+    if not position or not mp.get_property_bool("seekable", true) then return end
+    drag.active = true
+    drag.paused = mp.get_property_bool("pause", false)
+    drag.from, drag.target, drag.sought, drag.rate, drag.at = position, position, position, 0, mp.get_time()
+    mp.set_property_bool("pause", true)
+    drag.timer = mp.add_periodic_timer(DRAG_FRAME, shuttle_step)
+    draw_shuttle()
+end
+
+local function shuttle_end(canceled)
+    local held = drag
+    drag = nil
+    if not held then return end
+    if held.active then
+        held.timer:kill()
+        drag_overlay:remove()
+        -- Land on the time last shown, whatever is still on its way.
+        if not canceled and not held.failed then mp.commandv("seek", held.target, "absolute+exact") end
+        mp.set_property_bool("pause", held.paused)
+    elseif not canceled and not held.moved then
+        mp.commandv("cycle", "pause")
+    end
+end
+
+local function on_drag(e)
+    if e.event == "up" then
+        shuttle_end(e.canceled)
+    elseif e.event == "down" or e.event == "press" then
+        shuttle_end(true)
+        refresh_mouse()
+        drag = { x = state.mouse.x }
+        if e.event == "press" then shuttle_end(false) end
+    end
+end
+
+mp.register_event("playback-restart", function()
+    if drag then drag.flying = false end
+    shuttle_seek()
+end)
+mp.register_event("end-file", function() shuttle_end(true) end)
+
 -- A forced input section limited to the panel: mpv itself decides at the time of
 -- each click whether it belongs to the panel, and does not drag the window
 -- from there. The user's own bindings work everywhere else.
@@ -1168,6 +1286,13 @@ do
         mp.add_key_binding(nil, h[2], h[3], h[4])
     end
     mp.add_key_binding(nil, "bar-left", function(e) on_left(e, "bar") end, { complex = true })
+    -- The whole picture, under every section enabled after it.
+    if opts.drag_seek then
+        mp.add_key_binding(nil, "drag", on_drag, { complex = true })
+        mp.commandv("define-section", DRAG_SECTION,
+            string.format("MBTN_LEFT script-binding %s/drag\n", mp.get_script_name()), "force")
+        mp.commandv("enable-section", DRAG_SECTION)
+    end
     -- The subtitle panel takes only the button that drags it. Enabled first: the
     -- OSC's sections win where they overlap, as the OSC is drawn on top.
     mp.add_key_binding(nil, "sub-left", function(e) on_left(e, "sub") end, { complex = true })
@@ -1233,6 +1358,7 @@ mp.observe_property("mouse-pos", "native", function(_, mouse)
     if not mouse then return end
     local moved = mouse.x ~= state.mouse.x or mouse.y ~= state.mouse.y
     state.mouse = { x = mouse.x, y = mouse.y, hover = mouse.hover }
+    shuttle_move()
     if state.press then
         local l = layout()
         if l then apply_press(l) end

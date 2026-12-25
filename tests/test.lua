@@ -7,6 +7,9 @@ local now = 0
 local fade
 local overlay
 local sub_overlay -- the subtitle panel's
+local shuttle -- the drag's
+local events
+local refuses
 
 local function reset(saved, fade_duration)
     commands, observers, handlers, messages, areas = {}, {}, {}, {}, {}
@@ -32,7 +35,8 @@ local function reset(saved, fade_duration)
         end
         return { x0 = x - width / 2, y0 = y - height, x1 = x + width / 2, y1 = tonumber(y) }
     end }
-    local overlays = { overlay, sub_overlay, measure }
+    shuttle = { update = overlay.update, remove = overlay.remove }
+    local overlays = { overlay, sub_overlay, measure, shuttle }
     local mp = {}
     function mp.create_osd_overlay() return table.remove(overlays, 1) end
     function mp.get_property(n, d) if props[n] == nil then return d end return tostring(props[n]) end
@@ -54,9 +58,12 @@ local function reset(saved, fade_duration)
     function mp.command_native() return path end
     function mp.observe_property(n, _, f) observers[n] = f end
     function mp.register_script_message(n, f) messages[n] = f end
+    events = {}
+    function mp.register_event(n, f) events[n] = f end
     function mp.add_key_binding(key, name, f, flags)
         if name == "dual-subs" then assert(key == "n", "dual subtitles key: " .. tostring(key)) end
-        local wants = name == "left" or name == "bar-left" or name == "sub-left" or name:match("^wheel") ~= nil
+        local wants = name == "left" or name == "bar-left" or name == "sub-left" or name == "drag"
+            or name:match("^wheel") ~= nil
         assert(wants == ((flags and flags.complex) == true), name)
         handlers[name] = f
     end
@@ -80,12 +87,14 @@ local function reset(saved, fade_duration)
             local keys = {}
             for key, name in a[3]:gmatch("(%S+) script%-binding iina_osc/(%S+)") do keys[key] = name end
             sections[a[2]] = { keys = keys }
+            if a[2] == "iina-osc-drag" then areas[a[2]] = { -1, -1, 1e9, 1e9 } end
         elseif a[1] == "enable-section" then
             sections[a[2]].enabled = true
             order[#order + 1] = a[2]
         else
             commands[#commands + 1] = a
         end
+        return not (refuses and a[1] == "seek")
     end
 
     package.loaded["mp"] = mp
@@ -142,7 +151,11 @@ local function routed()
         end
     end
 end
-local function captured() return routed() ~= nil end
+-- Whether a click is the panel's: not the one the whole picture takes.
+local function captured()
+    local keys = routed()
+    return keys ~= nil and keys.MBTN_LEFT ~= "drag"
+end
 -- The handler of a key at the pointer.
 local function key(name, event) return handlers[assert(routed(), name .. " reaches no section")[name]](event) end
 local pressed, held
@@ -1081,5 +1094,102 @@ do
     assert(saved_in(path) == '{"x":0.100000,"y":0.200000,"vx":0.300000,"vy":0.400000,"chapters":true}',
         "the reset place came back: " .. saved_in(path))
 end
+
+-- The button held on the picture and dragged sideways shuttles; a click pauses.
+local function picture(x, event)
+    move(x, 300)
+    if event then key("MBTN_LEFT", { event = event }) end
+end
+local function seeks()
+    local found = {}
+    for _, c in ipairs(commands) do
+        if c[1] == "seek" then found[#found + 1] = c end
+    end
+    return found
+end
+-- Frames of the motion, mpv finishing each seek before the next one.
+local function frames(n, unfinished)
+    for _ = 1, n do
+        now = now + 0.05
+        fade.tick()
+        if not unfinished then events["playback-restart"]() end
+    end
+end
+local function speed() return tonumber((shuttle.data:match("(%d+)\195\151"))) end
+reset(nil, 0)
+picture(400, "down")
+picture(405)
+picture(405, "up")
+assert(last() == "cycle pause", "click does not pause: " .. last())
+assert(#seeks() == 0, "a click seeks")
+
+reset(nil, 0)
+picture(400, "down")
+picture(600)
+assert(props.pause == true, "not paused while shuttling")
+frames(1)
+assert(shuttle.shown, "no feedback")
+local first = assert(speed(), "no speed at the start: " .. shuttle.data)
+frames(40)
+local slow = tonumber(shuttle.data:match("(%d+)\195\151"))
+assert(slow and slow > 2 and slow < 20, "speed to the right: " .. shuttle.data)
+assert(first < slow / 2, "speed jumps at once: " .. first)
+local right = seeks()
+assert(#right > 10 and right[#right][2] > 105, "right does not go forward")
+picture(1500); frames(40)
+local fast = tonumber(shuttle.data:match("(%d+)\195\151"))
+assert(fast > 100, "farther is not faster: " .. shuttle.data)
+assert(seeks()[#seeks()][3] == "absolute+keyframes", "exact seeks at speed")
+picture(100); frames(40)
+assert(shuttle.data:find("\226\151\128", 1, true), "left does not show back")
+local before = seeks()[#seeks()][2]
+frames(5)
+assert(seeks()[#seeks()][2] < before, "left does not go back")
+frames(1, true)
+local count = #seeks()
+frames(5, true)
+assert(#seeks() == count, "seeks pile up")
+events["playback-restart"]()
+assert(#seeks() == count + 1, "the next seek waits for a frame")
+frames(5, true)
+local shown = shuttle.data
+picture(100, "up")
+local landed = seeks()[#seeks()]
+local minutes, rest = shown:match("}(%d+):(%d+)   ")
+assert(#seeks() == count + 2 and landed[3] == "absolute+exact" and math.floor(landed[2]) == minutes * 60 + rest,
+    "release does not land on the time shown: " .. shown)
+assert(props.pause == false and not shuttle.shown and not fade.timer.running, "shuttle not ended")
+assert(last() ~= "cycle pause", "a drag ends as a click")
+
+-- A film already paused stays paused, and the time stays inside the film.
+reset(nil, 0)
+props.pause = true
+picture(400, "down"); picture(10); frames(200)
+assert(seeks()[#seeks()][2] == 0, "before the start: " .. seeks()[#seeks()][2])
+picture(10, "up")
+assert(props.pause == true, "a paused film starts playing")
+
+-- A stream of unknown length still goes forward; one that cannot seek is left alone.
+reset(nil, 0)
+props.duration = nil
+picture(400, "down"); picture(1000); frames(40)
+assert(seeks()[#seeks()][2] > 110, "unknown length pins the time: " .. seeks()[#seeks()][2])
+events["end-file"]()
+assert(not fade.timer.running and not shuttle.shown and props.pause == false, "the file's end leaves the shuttle on")
+reset(nil, 0)
+props.seekable = false
+picture(400, "down"); picture(1000)
+assert(props.pause == false and #seeks() == 0, "shuttles what cannot seek")
+picture(1000, "up")
+assert(last() ~= "cycle pause", "a drag over what cannot seek pauses it")
+
+-- A seek mpv refuses is not asked again.
+reset(nil, 0)
+refuses = true
+picture(400, "down"); picture(1000); frames(20, true)
+assert(#seeks() == 1, "a refused seek is repeated: " .. #seeks())
+picture(1000, "up")
+assert(#seeks() == 1 and props.pause == false, "the release asks a refused seek again: " .. #seeks())
+refuses = false
 
 print("ok")
