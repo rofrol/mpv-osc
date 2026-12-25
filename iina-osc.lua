@@ -811,8 +811,18 @@ local function draw_panel(out, l)
     local x = tl.x0 + (tl.x1 - tl.x0) * (duration > 0 and clamp(time / duration, 0, 1) or 0)
     local m, press, at_seek = state.mouse, state.press
     if press then at_seek = press.kind == "seek" else at_seek = m.hover and inside(tl, m.x, m.y) end
-    -- A line along the bottom shows where the timeline starts and ends, a little
-    -- brighter than the background under an icon.
+    -- What is in the cache, along the bottom; and how far it runs ahead.
+    local cache = duration > 0 and mp.get_property_native("demuxer-cache-state")
+    for _, range in ipairs(cache and cache["seekable-ranges"] or {}) do
+        local from, to = clamp(range.start / duration, 0, 1), clamp(range["end"] / duration, 0, 1)
+        if to > from then
+            rect(out, WHITE, 120, tl.x0 + (tl.x1 - tl.x0) * from, tl.y1 - 4 * s, tl.x0 + (tl.x1 - tl.x0) * to, tl.y1, 2 * s)
+        end
+    end
+    local ahead = mp.get_property_number("demuxer-cache-duration", 0)
+    if ahead >= 1 then
+        text(out, tl.x1 - (36 + PAD + 66) * s, (tl.y0 + tl.y1) / 2, 11 * s, "B0B0B0", "+" .. format_time(ahead))
+    end
     -- A line along the bottom shows where the timeline starts and ends, a little
     -- brighter than the background under an icon. It parts before the red line.
     if state.visible and at_seek then
@@ -1391,6 +1401,10 @@ for _, name in ipairs({ "time-pos", "duration", "pause", "mute", "volume", "chap
     "sub-color", "sub-outline-color", "sub-outline-size", "sub-margin-y", "sub-pos" }) do
     mp.observe_property(name, "native", redraw)
 end
+-- The cache grows many times a second: only the shown panel follows it.
+mp.observe_property("demuxer-cache-state", "native", function()
+    if state.visible then render() end
+end)
 
 mp.observe_property("idle-active", "bool", function(_, idle)
     if idle then

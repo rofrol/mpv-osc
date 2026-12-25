@@ -1192,4 +1192,24 @@ picture(1000, "up")
 assert(#seeks() == 1 and props.pause == false, "the release asks a refused seek again: " .. #seeks())
 refuses = false
 
+-- What the cache holds is a strip on the timeline, and how far ahead a number.
+-- Each strip's left and right end.
+local function strips()
+    local found = {}
+    for path in overlay.data:gmatch("\\1a&H78&\\p1}(.-){") do
+        local low, high = math.huge, -math.huge
+        for x in path:gmatch("([%d.]+) [%d.]+") do low, high = math.min(low, tonumber(x)), math.max(high, tonumber(x)) end
+        found[#found + 1] = string.format("%.0f-%.0f", low, high)
+    end
+    return table.concat(found, " ")
+end
+reset(nil, 0)
+move(at(230, 26))
+assert(overlay.shown and strips() == "" and not overlay.data:find("+", 1, true), "a cache shown where there is none")
+props["demuxer-cache-state"] = { ["seekable-ranges"] = { { start = 50, ["end"] = 183 }, { start = 600, ["end"] = 700 } } }
+props["demuxer-cache-duration"] = 83
+observers["demuxer-cache-state"]()
+assert(strips() == "590-652 847-893", "cached ranges drawn: " .. strips())
+assert(overlay.data:find("+01:23", 1, true), "no time ahead")
+
 print("ok")
