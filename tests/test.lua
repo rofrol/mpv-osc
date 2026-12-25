@@ -7,11 +7,11 @@ local now = 0
 local fade
 local overlay
 local sub_overlay -- the subtitle panel's
-local shuttle -- the drag's
+local shown_drag -- the drag's
 local events
 local refuses
 
-local function reset(saved, fade_duration)
+local function reset(saved, fade_duration, drag_seconds)
     commands, observers, handlers, messages, areas = {}, {}, {}, {}, {}
     props = { duration = 1000, ["time-pos"] = 100, volume = 50, ["volume-max"] = 100,
         pause = false }
@@ -35,8 +35,8 @@ local function reset(saved, fade_duration)
         end
         return { x0 = x - width / 2, y0 = y - height, x1 = x + width / 2, y1 = tonumber(y) }
     end }
-    shuttle = { update = overlay.update, remove = overlay.remove }
-    local overlays = { overlay, sub_overlay, measure, shuttle }
+    shown_drag = { update = overlay.update, remove = overlay.remove }
+    local overlays = { overlay, sub_overlay, measure, shown_drag }
     local mp = {}
     function mp.create_osd_overlay() return table.remove(overlays, 1) end
     function mp.get_property(n, d) if props[n] == nil then return d end return tostring(props[n]) end
@@ -101,6 +101,7 @@ local function reset(saved, fade_duration)
     package.loaded["mp.msg"] = { warn = function() end, error = function() end }
     package.loaded["mp.options"] = { read_options = function(o)
         o.fade_duration = fade_duration or o.fade_duration
+        o.drag_seconds = drag_seconds or o.drag_seconds
     end }
     package.loaded["mp.utils"] = {
         parse_json = function(s)
@@ -1095,7 +1096,9 @@ do
         "the reset place came back: " .. saved_in(path))
 end
 
--- The button held on the picture and dragged sideways shuttles; a click pauses.
+-- The button held on the picture and dragged sideways moves by seconds, more the
+-- farther it goes; a click pauses. The window is 1600 px wide: 120 s of drag,
+-- after 12 px that still click.
 local function picture(x, event)
     move(x, 300)
     if event then key("MBTN_LEFT", { event = event }) end
@@ -1107,15 +1110,10 @@ local function seeks()
     end
     return found
 end
--- Frames of the motion, mpv finishing each seek before the next one.
-local function frames(n, unfinished)
-    for _ = 1, n do
-        now = now + 0.05
-        fade.tick()
-        if not unfinished then events["playback-restart"]() end
-    end
-end
-local function speed() return tonumber((shuttle.data:match("(%d+)\195\151"))) end
+local function at_seconds(n) assert(math.abs(seeks()[#seeks()][2] - n) < 0.01, "seeks to " .. seeks()[#seeks()][2] .. ", not " .. n) end
+local function done() events["playback-restart"]() end
+local function label() return shown_drag.data:match("}([^}\n]+)\n") end
+
 reset(nil, 0)
 picture(400, "down")
 picture(405)
@@ -1125,70 +1123,69 @@ assert(#seeks() == 0, "a click seeks")
 
 reset(nil, 0)
 picture(400, "down")
-picture(600)
-assert(props.pause == true, "not paused while shuttling")
-frames(1)
-assert(shuttle.shown, "no feedback")
-local first = assert(speed(), "no speed at the start: " .. shuttle.data)
-frames(40)
-local slow = tonumber(shuttle.data:match("(%d+)\195\151"))
-assert(slow and slow > 2 and slow < 20, "speed to the right: " .. shuttle.data)
-assert(first < slow / 2, "speed jumps at once: " .. first)
-local right = seeks()
-assert(#right > 10 and right[#right][2] > 105, "right does not go forward")
-picture(1500); frames(40)
-local fast = tonumber(shuttle.data:match("(%d+)\195\151"))
-assert(fast > 100, "farther is not faster: " .. shuttle.data)
-assert(seeks()[#seeks()][3] == "absolute+keyframes", "exact seeks at speed")
-picture(100); frames(40)
-assert(shuttle.data:find("\226\151\128", 1, true), "left does not show back")
-local before = seeks()[#seeks()][2]
-frames(5)
-assert(seeks()[#seeks()][2] < before, "left does not go back")
-frames(1, true)
-local count = #seeks()
-frames(5, true)
-assert(#seeks() == count, "seeks pile up")
-events["playback-restart"]()
-assert(#seeks() == count + 1, "the next seek waits for a frame")
-frames(5, true)
-local shown = shuttle.data
-picture(100, "up")
-local landed = seeks()[#seeks()]
-local minutes, rest = shown:match("}(%d+):(%d+)   ")
-assert(#seeks() == count + 2 and landed[3] == "absolute+exact" and math.floor(landed[2]) == minutes * 60 + rest,
-    "release does not land on the time shown: " .. shown)
-assert(props.pause == false and not shuttle.shown and not fade.timer.running, "shuttle not ended")
+picture(612) -- 200 px past the dead zone: 15 s
+assert(props.pause == true, "not paused while dragging")
+at_seconds(115)
+assert(shown_drag.shown and label() == "+15 s", "label: " .. label())
+done()
+picture(1212) -- 800 px: 60 s
+at_seconds(160)
+assert(label() == "+01:00", "label: " .. label())
+picture(1612); picture(12) -- a seek is on its way: the next waits for it
+assert(#seeks() == 2, "seeks pile up: " .. #seeks())
+done()
+at_seconds(100 - 376 / 1600 * 120)
+assert(label() == "\226\136\14628 s", "label back: " .. label())
+done()
+picture(400) -- back where it was pressed: back where it was
+at_seconds(100)
+picture(188) -- not sought: the last is still on its way
+picture(188, "up")
+at_seconds(85)
+assert(seeks()[#seeks()][3] == "absolute+exact")
+assert(props.pause == false and not shown_drag.shown, "drag not ended")
 assert(last() ~= "cycle pause", "a drag ends as a click")
+
+-- The setting is followed; one that is no distance is not.
+reset(nil, 0, 600)
+picture(400, "down"); picture(612)
+at_seconds(175)
+reset(nil, 0, -5)
+picture(400, "down"); picture(612)
+at_seconds(115)
 
 -- A film already paused stays paused, and the time stays inside the film.
 reset(nil, 0)
-props.pause = true
-picture(400, "down"); picture(10); frames(200)
-assert(seeks()[#seeks()][2] == 0, "before the start: " .. seeks()[#seeks()][2])
-picture(10, "up")
+props.pause, props["time-pos"] = true, 10
+picture(1500, "down"); picture(12)
+at_seconds(0)
+picture(12, "up")
 assert(props.pause == true, "a paused film starts playing")
+reset(nil, 0)
+props["time-pos"] = 990
+picture(12, "down"); picture(1500)
+at_seconds(999.5)
 
 -- A stream of unknown length still goes forward; one that cannot seek is left alone.
 reset(nil, 0)
 props.duration = nil
-picture(400, "down"); picture(1000); frames(40)
-assert(seeks()[#seeks()][2] > 110, "unknown length pins the time: " .. seeks()[#seeks()][2])
+picture(400, "down"); picture(1212)
+at_seconds(160)
 events["end-file"]()
-assert(not fade.timer.running and not shuttle.shown and props.pause == false, "the file's end leaves the shuttle on")
+assert(not shown_drag.shown and props.pause == false, "the file's end leaves the drag on")
 reset(nil, 0)
 props.seekable = false
 picture(400, "down"); picture(1000)
-assert(props.pause == false and #seeks() == 0, "shuttles what cannot seek")
+assert(props.pause == false and #seeks() == 0, "drags what cannot seek")
 picture(1000, "up")
 assert(last() ~= "cycle pause", "a drag over what cannot seek pauses it")
 
 -- A seek mpv refuses is not asked again.
 reset(nil, 0)
 refuses = true
-picture(400, "down"); picture(1000); frames(20, true)
+picture(400, "down"); picture(1000); picture(1100); picture(1200)
 assert(#seeks() == 1, "a refused seek is repeated: " .. #seeks())
-picture(1000, "up")
+picture(1200, "up")
 assert(#seeks() == 1 and props.pause == false, "the release asks a refused seek again: " .. #seeks())
 refuses = false
 

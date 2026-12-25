@@ -10,12 +10,12 @@ on macOS. On Windows the panel position is not saved reliably.
 Screenshot: [Big Buck Bunny](https://peach.blender.org/), © Blender Foundation,
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
-## Drag to shuttle
+## Drag to seek
 
 Hold the left button on the picture and move left or right to go back or
-forward; the farther from where you pressed, the faster (2× to 128×), and the
-speed changes smoothly. A click without moving pauses. It takes the left button
-on the picture, so the window can no longer be dragged by it; `drag_seek=no` in
+forward: the farther, the more seconds (a drag across the whole window is 120,
+`drag_seconds`). A click without moving pauses. It takes the left button on the
+picture, so the window can no longer be dragged by it; `drag_seek=no` in
 `script-opts/iina-osc.conf` turns it off.
 
 ## Install
